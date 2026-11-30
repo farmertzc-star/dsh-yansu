@@ -2,6 +2,12 @@
 
 研序是 DeepSeek Harness 的工作区插件。它读取 Git 与仓库内的 Markdown，展示需求、设计、任务、阻塞和验收状态，并在原生会话中准备下一步的操作草稿。任务进度以 `TASKS` 为准，审核记录保存在仓库里。
 
+## 反馈与贡献
+
+你是怎么把研序用到团队里的？哪些环节用起来顺手，哪些地方还得绕一下？欢迎聊聊你的使用体验。遇到疑问，或者想到一种更顺手的做法，也可以开个 Issue 一起讨论。 [交流使用体验](https://github.com/farmertzc-star/dsh-yansu/issues)
+
+如果你愿意动手，一段更清楚的说明、一个来自实际项目的示例、一次小修复，都是很好的起点。欢迎提交 PR，一起把研序做得更贴近日常研发。 [参与贡献](https://github.com/farmertzc-star/dsh-yansu/pulls)
+
 ## 安装
 
 `0.2.0` 面向 DeepSeek Harness `0.2.2-rc.5`。使用前，在 Harness 侧栏把项目的 Git 根目录添加为工作区。
