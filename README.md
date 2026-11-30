@@ -42,6 +42,35 @@ dsh --profile yansu-dev
 
 点「协作规则」旁的「自定义规则」可输入调整要求，预览对 `AGENTS.md` 的修改。会话草稿由用户发送，文档修改由 DSH 原生文件工具根据当前会话的权限，在用户确认补丁后应用。点「刷新」重新读取文档和进度。
 
+### 流程截图
+
+![DeepSeek Harness 中的研序交付工作台，展示流程阶段、任务和工程文档](docs/images/workflow/workbench-overview.png)
+
+<details>
+<summary>查看各阶段截图</summary>
+
+**需求接入**
+
+![需求接入页面，可修改需求、导入或查看 PRD](docs/images/workflow/requirements-intake.png)
+
+**导入或更新 PRD**
+
+![PRD 导入面板，支持补充、替换和新版本三种更新方式](docs/images/workflow/prd-import.png)
+
+**架构设计**
+
+![架构设计页面，可复核或查看技术设计](docs/images/workflow/architecture-design.png)
+
+**任务编排**
+
+![任务编排页面，可查看任务清单和需求关联进度](docs/images/workflow/task-planning.png)
+
+**开发与验收**
+
+![开发与验收页面，可查看任务工作台和任务差分](docs/images/workflow/development-review.png)
+
+</details>
+
 ## 文档格式
 
 优先复用现有文档。对于自定义位置，可以在根目录的 `AGENTS.md` 里标注路径。
