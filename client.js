@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
     const runStages = { design: '技术设计', plan: '任务拆分', implement: '实施', verify: '验证' };
     const runStates = { dispatching: '正在启动', waiting: '等待继续', running: '执行中', blocked: '需要处理',
       pausing: '正在暂停', paused: '已暂停', done: '已交付', stopped: '已结束' };
+    const addWorkspaceOption = '__yansu_add_workspace__';
     const prdModes = [
       { value: 'supplement', label: '补充', description: '新增需求或补齐细节，保留现有规则。' },
       { value: 'replace', label: '替换', description: '替换指定需求，保留其余条目。请注明 REQ ID 或需求名称。' },
@@ -541,7 +542,32 @@ window.__ModuleLoader__.load({
       return renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false });
     }
 
-    function Intake({ busy, locked, start }) {
+    function WorkspaceForm({ modal, path, setPath, busy, adding, error, add, close }) {
+      const dialog = useRef(null);
+      useEffect(() => {
+        if (!modal) return;
+        const node = dialog.current;
+        node.showModal();
+        return () => node.close();
+      }, [modal]);
+
+      const form = h('form', { className: `ys-intake${modal ? '' : ' ys-card'}`, 'aria-labelledby': 'ys-add-workspace-title',
+        onSubmit: event => { event.preventDefault(); if (!busy && !adding && path.trim()) add(false); } },
+        h('h2', { id: 'ys-add-workspace-title' }, '添加工作区'),
+        h('label', { className: 'ys-intake-field' }, h('strong', null, '本机目录'),
+          h('input', { value: path, autoFocus: modal, placeholder: '输入绝对路径', disabled: busy || adding,
+            onChange: event => setPath(event.target.value) })),
+        error && h('p', { className: 'ys-error', role: 'alert' }, error),
+        h('div', { className: 'ys-intake-actions' },
+          button('选择文件夹', { disabled: busy || adding, onClick: () => add(true) }),
+          modal && button('取消', { disabled: adding, onClick: close }),
+          h('button', { type: 'submit', className: 'ys-primary', disabled: busy || adding || !path.trim() }, '添加目录')));
+      return modal ? h('dialog', { className: 'ys-workspace-dialog', ref: dialog, 'aria-labelledby': 'ys-add-workspace-title',
+        onCancel: event => { event.preventDefault(); if (!adding) close(); },
+      }, form) : form;
+    }
+
+    function Intake({ busy, start }) {
       const [mode, setMode] = useState('quick');
       const [intake, setIntake] = useState('');
       const [files, setFiles] = useState([]);
@@ -550,7 +576,10 @@ window.__ModuleLoader__.load({
         : '适合单个小需求。填写目标和验收条件即可开始，完成后在这里查看成果。';
       const valid = intake.trim() || isPrd && files.length;
       return h('form', { className: 'ys-card ys-intake', 'aria-labelledby': 'ys-intake-title',
-        onSubmit: event => { event.preventDefault(); if (valid && !locked && !busy) start(mode, intake.trim(), isPrd ? files : []); } },
+        onSubmit: event => {
+          event.preventDefault();
+          if (valid && !busy && (!isPrd || files.length <= 10)) start(mode, intake.trim(), isPrd ? files : []);
+        } },
         h('h2', { id: 'ys-intake-title' }, '启动交付'),
         h('div', { className: 'ys-mode-picker', role: 'group', 'aria-label': '交付方式' },
           Object.entries(runModes).map(([value, label]) => button(label, { key: value, disabled: busy,
@@ -564,9 +593,8 @@ window.__ModuleLoader__.load({
             placeholder: isPrd ? '可粘贴 PRD，或补充附件中的验收条件' : '描述目标、期望结果和验收条件',
             onChange: event => setIntake(event.target.value) })),
         h('div', { className: 'ys-intake-actions' },
-          h('button', { type: 'submit', className: 'ys-primary', disabled: busy || locked || !valid || isPrd && files.length > 10 },
+          h('button', { type: 'submit', className: 'ys-primary', disabled: busy || !valid || isPrd && files.length > 10 },
             busy ? '正在处理…' : isPrd ? '开始一键交付' : '开始实现'),
-          locked && h('span', { className: 'ys-muted' }, '完成或结束当前运行后，可启动下一次交付。'),
           isPrd && files.length > 10 && h('span', { className: 'ys-error', role: 'alert' }, '最多选择 10 个文件。')));
     }
 
@@ -615,8 +643,10 @@ window.__ModuleLoader__.load({
       const [selectedStage, setSelectedStage] = useState(null);
       const [preview, setPreview] = useState(null);
       const [chat, setChat] = useState(null);
-      const [runs, setRuns] = useState([]);
+      const [runs, setRuns] = useState(null);
       const [runError, setRunError] = useState('');
+      const [workspaceFormOpen, setWorkspaceFormOpen] = useState(false);
+      const [intakeOpen, setIntakeOpen] = useState(false);
       const [workspacePath, setWorkspacePath] = useState('');
       const [workspaceError, setWorkspaceError] = useState('');
       const [addingWorkspace, setAddingWorkspace] = useState(false);
@@ -639,7 +669,7 @@ window.__ModuleLoader__.load({
           setCatalog(rows);
           const current = ctx.get('uiWorkspace')?.mainReference?.sessionId;
           const same = current && rows.find(row => row.sessionIds.includes(current));
-          setWorkspace(same?.id ?? (rows.length === 1 ? rows[0].id : ''));
+          setWorkspace(same?.id ?? rows[0]?.id ?? '');
         }).catch(failure => { if (!ctrl.signal.aborted) setError(failure.message); });
         return () => ctrl.abort();
       }, [ctx]);
@@ -696,7 +726,7 @@ window.__ModuleLoader__.load({
       useEffect(() => () => active.current?.abort(), []);
       useEffect(() => () => runAction.current?.abort(), []);
       useEffect(() => () => chat?.reference.release(), [chat?.reference]);
-      const chatRun = chat?.runId ? runs.find(run => run.id === chat.runId) : null;
+      const chatRun = chat?.runId ? runs?.find(run => run.id === chat.runId) : null;
       const composerBlocked = ['dispatching', 'pausing', 'paused', 'stopped'].includes(chatRun?.status);
       useEffect(() => {
         if (!chatRun || !composerBlocked) return;
@@ -705,7 +735,6 @@ window.__ModuleLoader__.load({
         blocks?.set(id, { reason: `研序交付${runStates[chatRun.status]}` });
         return () => blocks?.set(id, undefined);
       }, [ctx, chatRun?.sessionId, composerBlocked, chatRun?.status]);
-
       function selectTask(id, clearFilter = true) {
         revealDetails.current = true;
         if (clearFilter) setFilter('');
@@ -752,7 +781,7 @@ window.__ModuleLoader__.load({
       function updateRun(run) {
         if (!run) return;
         runRefresh.current++;
-        setRuns(rows => [run, ...rows.filter(row => row.id !== run.id)]);
+        setRuns(rows => [run, ...(rows ?? []).filter(row => row.id !== run.id)]);
       }
 
       function startRun(mode, intake, files) {
@@ -778,6 +807,7 @@ window.__ModuleLoader__.load({
             if (submission.kind !== 'success') throw new Error('执行消息未能发送，请重试。');
             sent = true;
             signal.throwIfAborted();
+            setIntakeOpen(false);
             setChat({ reference, runId: registered.id });
             shown = true;
           } catch (failure) {
@@ -901,15 +931,32 @@ window.__ModuleLoader__.load({
       }
 
       function changeWorkspace(id) {
+        closeWorkspaceForm();
+        setIntakeOpen(false);
         closePreview();
         setReport(null);
-        setRuns([]);
+        setRuns(null);
         setRunError('');
         setWorkspace(id);
         setTask('');
         setFilter('');
         setBaseline('HEAD');
         setSelectedStage(null);
+      }
+
+      function selectWorkspace(event) {
+        const id = event.target.value;
+        if (id === addWorkspaceOption) {
+          setWorkspaceFormOpen(true);
+        } else {
+          changeWorkspace(id);
+        }
+      }
+
+      function closeWorkspaceForm() {
+        setWorkspaceFormOpen(false);
+        setWorkspacePath('');
+        setWorkspaceError('');
       }
 
       async function addWorkspace(pick) {
@@ -920,8 +967,8 @@ window.__ModuleLoader__.load({
           if (!path) return;
           const { workspaceId: id, title, sessionIds } = await ctx.get('workspaces').create({ path });
           setCatalog(rows => [...(rows ?? []).filter(item => item.id !== id), { id, title, sessionIds }]);
-          setWorkspacePath('');
           if (id !== workspace) changeWorkspace(id);
+          else closeWorkspaceForm();
         } catch (failure) {
           setWorkspaceError(failure.message);
         } finally {
@@ -968,37 +1015,40 @@ window.__ModuleLoader__.load({
       const currentVersion = report?.prdVersions?.find(row => row.current)?.version;
       const docShelf = report && h(DocumentShelf, { key: 'docs', report, currentVersion, request, busy });
       const previousChat = preview && stageSessions.get(stageSessionKey(workspace, preview.action, preview.data));
-      const currentRun = runs.find(run => !['done', 'stopped'].includes(run.status));
-      const latestResult = currentRun ? null : runs.find(run => run.status === 'done');
-      const recentRuns = runs.filter(run => run.id !== currentRun?.id && run.id !== latestResult?.id);
+      const currentRun = runs?.find(run => !['done', 'stopped'].includes(run.status));
+      const latestResult = currentRun ? null : runs?.find(run => run.status === 'done');
+      const recentRuns = (runs ?? []).filter(run => run.id !== currentRun?.id && run.id !== latestResult?.id);
+      const deliveryStarted = Boolean(runs?.length || report?.documents.prd.found ||
+        report?.documents.design.entries || report?.tasks.length);
+      const canStartDelivery = Boolean(workspace && report && runs && !currentRun && !report.active.length);
+      const showIntake = canStartDelivery && (!deliveryStarted || intakeOpen);
+      const hasWorkspaces = Boolean(catalog?.length);
       return h('div', { className: 'ys' }, h('main', { className: 'ys-content' },
         h('header', { className: 'ys-top' },
           h('div', { className: 'ys-brand' }, h(BrandMark, { size: 42 }),
             h('div', null, h('h1', { 'aria-label': '研序' }, h(BrandWordmark)), h('p', null, '交付工作台'))),
           h('div', { className: 'ys-workspace' },
-            h('label', { className: 'ys-field' }, h('span', null, '工作区'), h('select', {
-              value: workspace, onChange: event => changeWorkspace(event.target.value), disabled: !catalog?.length || busy || addingWorkspace,
-            }, h('option', { value: '' }, '选择工作区'), (catalog ?? []).map(row => h('option', { key: row.id, value: row.id }, row.title)))),
-            button('刷新', { disabled: !workspace || busy, onClick: () => setSnapshot(value => value + 1) }))),
-        h('details', { className: 'ys-card ys-add-workspace', open: catalog?.length === 0 || undefined },
-          h('summary', null, '添加工作区'),
-          h('form', { className: 'ys-intake', onSubmit: event => { event.preventDefault(); addWorkspace(false); } },
-            h('label', { className: 'ys-intake-field' }, h('strong', null, '本机目录'),
-              h('input', { value: workspacePath, placeholder: '输入绝对路径', disabled: busy || addingWorkspace,
-                onChange: event => setWorkspacePath(event.target.value) })),
-            h('div', { className: 'ys-intake-actions' },
-              button('选择文件夹', { disabled: busy || addingWorkspace, onClick: () => addWorkspace(true) }),
-              h('button', { type: 'submit', disabled: busy || addingWorkspace || !workspacePath.trim() }, '添加目录')),
-            workspaceError && h('p', { className: 'ys-error', role: 'alert' }, workspaceError))),
+            hasWorkspaces && h('label', { className: 'ys-field' }, h('span', null, '工作区'), h('select', {
+              value: workspace, onChange: selectWorkspace, disabled: busy || addingWorkspace,
+            }, catalog.map(row => h('option', { key: row.id, value: row.id }, row.title)),
+            h('option', { value: addWorkspaceOption }, '添加工作区…'))),
+            canStartDelivery && deliveryStarted && button(intakeOpen ? '收起快速交付' : '快速交付', {
+              disabled: busy, 'aria-expanded': showIntake, 'aria-controls': 'ys-delivery-intake', onClick: () => setIntakeOpen(open => !open),
+            }),
+            hasWorkspaces && button('刷新', { disabled: busy, onClick: () => setSnapshot(value => value + 1) }))),
+        (workspaceFormOpen || catalog?.length === 0) && h(WorkspaceForm, {
+          modal: hasWorkspaces, path: workspacePath, setPath: setWorkspacePath, busy, adding: addingWorkspace,
+          error: workspaceError, add: addWorkspace, close: closeWorkspaceForm,
+        }),
         error && !preview && h('p', { className: 'ys-error ys-notice', role: 'alert' }, error),
         runError && h('p', { className: 'ys-error ys-notice', role: 'alert' }, runError),
         !catalog && !error && h('p', { className: 'ys-notice', role: 'status' }, '正在读取工作区…'),
-        catalog && !workspace && h('p', { className: 'ys-notice' }, '添加或选择一个文件夹即可开始，普通目录和 Git 仓库均可使用。'),
         busy && !report && h('p', { className: 'ys-notice', role: 'status' }, '正在读取交付进度…'),
         workspace && h(Fragment, null,
+          report && runs && h('div', { id: 'ys-delivery-intake', key: workspace, hidden: !showIntake },
+            h(Intake, { busy: busy || !canStartDelivery, start: startRun })),
           currentRun && h(RunCard, { ...runCardProps, run: currentRun }),
           latestResult && h(RunCard, { ...runCardProps, run: latestResult }),
-          h(Intake, { key: workspace, busy, locked: Boolean(currentRun), start: startRun }),
           recentRuns.length > 0 && h('details', { className: 'ys-card ys-run-history' }, h('summary', null, '交付记录'),
             h('div', { className: 'ys-history-list' }, recentRuns.map(run => h(RunCard, { key: run.id, ...runCardProps, run }))))),
         report && h(Fragment, null,
@@ -1207,7 +1257,15 @@ window.__ModuleLoader__.load({
         color: var(--ys-ink); background: var(--ys-base);
         box-shadow: -8px 0 40px #101e2c28;
       }
-      .ys-drawer::backdrop { background: #14234170; }
+      .ys-drawer::backdrop, .ys-workspace-dialog::backdrop { background: #14234170; }
+      .ys-workspace-dialog {
+        width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0;
+        border: 1px solid var(--ys-line); border-radius: var(--ys-radius);
+        color: var(--ys-ink); background: var(--ys-base); box-shadow: 0 14px 42px #101e2c30;
+      }
+      .ys-workspace-dialog .ys-intake { padding: 20px; gap: 16px; }
+      .ys-workspace-dialog .ys-intake-actions { justify-content: flex-end; }
+      .ys-workspace-dialog .ys-intake-actions > :first-child { margin-inline-end: auto; }
       .ys-drawer-layout { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
       .ys-drawer-header, .ys-drawer-footer { display: flex; align-items: center; gap: 10px; padding: 14px clamp(12px, 3cqi, 24px); }
       .ys-drawer-header { justify-content: space-between; border-bottom: 1px solid var(--ys-line); }
@@ -1279,12 +1337,11 @@ window.__ModuleLoader__.load({
       }
       .ys-stage-chat-header button:hover { background: var(--dsw-alias-bg-hover, #7a89aa1a); }
       .ys-intake, .ys-run { padding: 16px; display: grid; gap: 10px; }
-      .ys-content > :is(.ys-add-workspace, .ys-run, .ys-intake, .ys-run-history) { margin-bottom: 12px; }
+      .ys-content > :is(#ys-delivery-intake, .ys-run, .ys-intake, .ys-run-history) { margin-bottom: 12px; }
       .ys .ys-manual-title { margin: 22px 0 10px; }
       .ys-intake-field { display: grid; gap: 4px; min-width: 0; }
       .ys-intake-field textarea { width: 100%; resize: vertical; }
-      .ys-add-workspace > summary, .ys-run-history > summary { padding: 11px 16px; }
-      .ys-add-workspace form { padding-top: 0; }
+      .ys-run-history > summary { padding: 11px 16px; }
       .ys-mode-picker, .ys-intake-actions, .ys-run-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .ys-mode-picker button[aria-pressed="true"] { color: var(--ys-accent-text); border-color: var(--ys-focus); background: var(--ys-tint); }
       .ys-run-heading { justify-content: space-between; }
