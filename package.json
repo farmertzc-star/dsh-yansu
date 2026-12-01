@@ -1,7 +1,7 @@
 {
   "name": "dsh-yansu",
   "version": "0.2.0",
-  "description": "研序 · 轻量研发交付。让需求、设计、任务与验收在 Git 工作区内交接。",
+  "description": "研序 · 轻量研发交付。在工作区内快速实现、按 PRD 一键交付或逐步验收。",
   "license": "MIT",
   "type": "module",
   "engines": { "dsh": "0.2.2-rc.5", "node": ">=20" },

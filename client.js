@@ -23,7 +23,12 @@ window.__ModuleLoader__.load({
         summary: '按已确认设计为下列需求拆分任务，补全依赖、写入范围和验收标准。',
       },
     };
-    const chatTitles = { requirements: '需求整理', revisePrd: '需求变更', importPrd: 'PRD 导入', design: '技术设计', plan: '任务编排', review: '任务验收' };
+    const chatTitles = { requirements: '需求整理', revisePrd: '需求变更', importPrd: 'PRD 导入', design: '技术设计',
+      plan: '任务编排', review: '任务验收', initialize: '初始化', start: '任务开发', diff: '任务差分', rules: '协作规则' };
+    const runModes = { quick: '快速实现', prd: 'PRD 一键交付' };
+    const runStages = { design: '技术设计', plan: '任务拆分', implement: '实施', verify: '验证' };
+    const runStates = { dispatching: '正在启动', waiting: '等待继续', running: '执行中', blocked: '需要处理',
+      pausing: '正在暂停', paused: '已暂停', done: '已交付', stopped: '已结束' };
     const prdModes = [
       { value: 'supplement', label: '补充', description: '新增需求或补齐细节，保留现有规则。' },
       { value: 'replace', label: '替换', description: '替换指定需求，保留其余条目。请注明 REQ ID 或需求名称。' },
@@ -57,9 +62,12 @@ window.__ModuleLoader__.load({
           h('path', { d: 'M15.8 17.7h24.6l-12 9.1M21.8 22.8l7.8 6M12.5 29h32l-5.6 6.7M28.7 29v10.2c0 2.4-1.3 3.8-3.6 3.8h-6' })));
     }
 
-    async function api(params, signal) {
+    async function api(params, signal, body) {
       const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== null));
-      const response = await fetch(`/yansu/api?${query}`, { signal, credentials: 'same-origin', headers: { accept: 'application/json' } });
+      const response = await fetch(`/yansu/api?${query}`, {
+        signal, credentials: 'same-origin', headers: { accept: 'application/json', ...(body && { 'content-type': 'application/json' }) },
+        ...(body && { method: 'POST', body: JSON.stringify(body) }),
+      });
       const data = await response.json().catch(() => null);
       if (!response.ok || !data) throw new Error(data?.error ?? `研序接口不可用（${response.status}）`);
       return data;
@@ -109,6 +117,32 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function waitForUploads(conversation, ids, signal) {
+      if (!ids.length) return Promise.resolve();
+      const store = conversation.fileUploads;
+      return new Promise((resolve, reject) => {
+        const stop = () => finish(signal.reason);
+        const timer = setTimeout(() => finish(new Error('PRD 上传超时，请重试。')), 120000);
+        function finish(error) {
+          clearTimeout(timer);
+          off();
+          signal.removeEventListener('abort', stop);
+          if (error) reject(error);
+          else resolve();
+        }
+        function check() {
+          const uploads = ids.map(id => store.getSnapshot()[id]);
+          const failed = uploads.find(upload => upload?.status === 'error');
+          if (failed) finish(new Error(failed.message || 'PRD 上传失败。'));
+          else if (uploads.every(upload => upload?.status === 'ready')) finish();
+        }
+        const off = store.subscribe(check);
+        signal.addEventListener('abort', stop, { once: true });
+        if (signal.aborted) stop();
+        else check();
+      });
+    }
+
     function issueList(issues) {
       return issues?.length ? h('ul', { className: 'ys-issues' }, issues.map((issue, index) => h('li', { key: index }, issue))) : null;
     }
@@ -142,10 +176,13 @@ window.__ModuleLoader__.load({
             step.actions.length > 0 && h('div', { className: 'ys-actions' }, step.actions.map((action, index) =>
               (index === 0 ? primary : button)(action.label, { key: action.label, disabled: busy, onClick: () => proceed(action) })))),
           h('dl', { className: 'ys-git' },
-            h('dt', null, 'Git 工作区'),
-            h('dd', null, report.git.dirty ? `${report.git.changeCount} 项变更` : '工作区干净'),
-            h('dt', null, '当前提交'),
-            h('dd', null, h('code', null, report.git.head?.slice(0, 8) ?? '尚无提交')))),
+            h('dt', null, '工作区类型'),
+            h('dd', null, report.git.available ? 'Git 仓库' : '普通目录'),
+            report.git.available && h(Fragment, null,
+              h('dt', null, '当前提交'),
+              h('dd', null, h('code', null, report.git.head?.slice(0, 8) ?? '尚无提交')),
+              h('dt', null, '工作区状态'),
+              h('dd', null, report.git.dirty ? `${report.git.changeCount} 项变更` : '工作区干净')))),
         h('ol', { className: 'ys-steps', 'aria-label': '交付流程' }, steps.map(({ name, summary, done }, index) => {
           const suggested = index === recommended && !done;
           return h('li', { key: name, className: done ? 'ys-step-done' : '' },
@@ -504,6 +541,68 @@ window.__ModuleLoader__.load({
       return renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false });
     }
 
+    function Intake({ busy, locked, start }) {
+      const [mode, setMode] = useState('quick');
+      const [intake, setIntake] = useState('');
+      const [files, setFiles] = useState([]);
+      const isPrd = mode === 'prd';
+      const description = isPrd ? '上传 PRD 后，按技术设计、任务拆分、实施和验证推进。遇到关键缺口时会在对话里请你确认。'
+        : '适合单个小需求。填写目标和验收条件即可开始，完成后在这里查看成果。';
+      const valid = intake.trim() || isPrd && files.length;
+      return h('form', { className: 'ys-card ys-intake', 'aria-labelledby': 'ys-intake-title',
+        onSubmit: event => { event.preventDefault(); if (valid && !locked && !busy) start(mode, intake.trim(), isPrd ? files : []); } },
+        h('h2', { id: 'ys-intake-title' }, '启动交付'),
+        h('div', { className: 'ys-mode-picker', role: 'group', 'aria-label': '交付方式' },
+          Object.entries(runModes).map(([value, label]) => button(label, { key: value, disabled: busy,
+            'aria-pressed': mode === value, onClick: () => setMode(value) }))),
+        h('p', { className: 'ys-muted' }, description),
+        isPrd && h('label', { className: 'ys-intake-field' }, h('strong', null, 'PRD 文件'),
+          h('input', { type: 'file', multiple: true, disabled: busy, onChange: event => setFiles(Array.from(event.target.files)) }),
+          files.length > 0 && h('span', { className: 'ys-muted' }, files.map(file => file.name).join('、'))),
+        h('label', { className: 'ys-intake-field' }, h('strong', null, isPrd ? '需求或补充说明' : '要实现什么'),
+          h('textarea', { rows: 3, maxLength: 8000, value: intake, disabled: busy,
+            placeholder: isPrd ? '可粘贴 PRD，或补充附件中的验收条件' : '描述目标、期望结果和验收条件',
+            onChange: event => setIntake(event.target.value) })),
+        h('div', { className: 'ys-intake-actions' },
+          h('button', { type: 'submit', className: 'ys-primary', disabled: busy || locked || !valid || isPrd && files.length > 10 },
+            busy ? '正在处理…' : isPrd ? '开始一键交付' : '开始实现'),
+          locked && h('span', { className: 'ys-muted' }, '完成或结束当前运行后，可启动下一次交付。'),
+          isPrd && files.length > 10 && h('span', { className: 'ys-error', role: 'alert' }, '最多选择 10 个文件。')));
+    }
+
+    function RunCard({ run, busy, embedded, open, control, download }) {
+      const state = runStates[run.status] ?? run.status;
+      const canResume = ['waiting', 'paused'].includes(run.status);
+      const canPause = ['dispatching', 'running', 'blocked'].includes(run.status);
+      const canStop = ['waiting', 'paused', 'blocked'].includes(run.status);
+      const finished = run.tasks.filter(task => task.status === 'DONE').length;
+      return h('section', { className: 'ys-card ys-run', 'aria-label': run.title },
+        h('div', { className: 'ys-run-heading' },
+          h('div', null, h('p', { className: 'ys-muted' }, runModes[run.mode]),
+            h('h2', null, run.title)),
+          h('span', { className: 'ys-run-state', role: 'status' }, state)),
+        h('ol', { className: 'ys-run-stages', 'aria-label': '执行阶段' }, [...run.stages, 'delivery'].map(stage =>
+          h('li', { key: stage, 'aria-current': stage === (run.status === 'done' ? 'delivery' : run.stage) ? 'step' : undefined },
+            stage === 'delivery' ? '交付' : runStages[stage]))),
+        run.reason && h('p', { className: 'ys-run-copy' }, run.reason),
+        run.status === 'blocked' && h('p', { className: 'ys-muted' }, '在执行对话中补充信息或说明如何处理。'),
+        run.design && h('details', null, h('summary', null, '技术设计'), h('p', { className: 'ys-run-copy' }, run.design)),
+        run.tasks.length > 0 && h('details', { open: true },
+          h('summary', null, `任务进度 · ${finished}/${run.tasks.length} 已完成`),
+          h('ul', { className: 'ys-run-tasks' }, run.tasks.map(task => h('li', { key: task.id },
+            h('div', null, h('strong', null, task.title), h('p', { className: 'ys-muted' }, task.acceptance)), taskStatus(task))))),
+        run.result && h('div', { className: 'ys-result' },
+          h('h3', null, '交付成果'), h('p', { className: 'ys-run-copy' }, run.result.summary),
+          h('details', null, h('summary', null, '验证证据'), h('p', { className: 'ys-run-copy' }, run.result.evidence)),
+          run.result.files.length > 0 && h('ul', { className: 'ys-run-files' }, run.result.files.map(file => h('li', { key: file.path },
+            button(file.path, { disabled: busy, title: `下载 ${file.path}`, onClick: () => download(run.id, file.path) }))))),
+        h('div', { className: 'ys-intake-actions' },
+          !embedded && button(run.status === 'done' ? '查看交付对话' : '查看执行对话', { disabled: busy, onClick: () => open(run) }),
+          canResume && primary('继续执行', { disabled: busy, onClick: () => control(run, 'resume') }),
+          canPause && button('暂停', { disabled: busy, onClick: () => control(run, 'pause') }),
+          canStop && button('结束运行', { disabled: busy, onClick: () => control(run, 'stop') })));
+    }
+
     function Panel({ ctx, stageSessions, SessionProvider, renderSlot }) {
       const [catalog, setCatalog] = useState(null);
       const [workspace, setWorkspace] = useState('');
@@ -516,6 +615,11 @@ window.__ModuleLoader__.load({
       const [selectedStage, setSelectedStage] = useState(null);
       const [preview, setPreview] = useState(null);
       const [chat, setChat] = useState(null);
+      const [runs, setRuns] = useState([]);
+      const [runError, setRunError] = useState('');
+      const [workspacePath, setWorkspacePath] = useState('');
+      const [workspaceError, setWorkspaceError] = useState('');
+      const [addingWorkspace, setAddingWorkspace] = useState(false);
       const [checked, setChecked] = useState([]);
       const [prompt, setPrompt] = useState('');
       const [busy, setBusy] = useState(false);
@@ -525,6 +629,8 @@ window.__ModuleLoader__.load({
       const boardRef = useRef(null);
       const revealDetails = useRef(false);
       const diffRef = useRef(null);
+      const runAction = useRef(null);
+      const runRefresh = useRef(0);
 
       useEffect(() => {
         const ctrl = new AbortController();
@@ -556,6 +662,25 @@ window.__ModuleLoader__.load({
         return () => ctrl.abort();
       }, [workspace, snapshot]);
 
+      useEffect(() => {
+        if (!workspace) return;
+        const ctrl = new AbortController();
+        let timer;
+        async function refresh() {
+          const sequence = ++runRefresh.current;
+          try {
+            const rows = await api({ action: 'runs', workspace }, ctrl.signal);
+            if (!ctrl.signal.aborted && sequence === runRefresh.current) setRuns(rows);
+          } catch (failure) {
+            if (!ctrl.signal.aborted && sequence === runRefresh.current) setRunError(failure.message);
+          } finally {
+            if (!ctrl.signal.aborted) timer = setTimeout(refresh, 2000);
+          }
+        }
+        refresh();
+        return () => { ctrl.abort(); clearTimeout(timer); runRefresh.current++; };
+      }, [workspace]);
+
       const delivery = report?.delivery;
       const tasks = report?.tasks.filter(row => !filter || row.status === filter) ?? [];
       const preferred = task || delivery?.task;
@@ -569,7 +694,17 @@ window.__ModuleLoader__.load({
         }
       });
       useEffect(() => () => active.current?.abort(), []);
-      useEffect(() => () => chat?.reference.release(), [chat]);
+      useEffect(() => () => runAction.current?.abort(), []);
+      useEffect(() => () => chat?.reference.release(), [chat?.reference]);
+      const chatRun = chat?.runId ? runs.find(run => run.id === chat.runId) : null;
+      const composerBlocked = ['dispatching', 'pausing', 'paused', 'stopped'].includes(chatRun?.status);
+      useEffect(() => {
+        if (!chatRun || !composerBlocked) return;
+        const blocks = ctx.get('conversation')?.blocks;
+        const id = chatRun.sessionId;
+        blocks?.set(id, { reason: `研序交付${runStates[chatRun.status]}` });
+        return () => blocks?.set(id, undefined);
+      }, [ctx, chatRun?.sessionId, composerBlocked, chatRun?.status]);
 
       function selectTask(id, clearFilter = true) {
         revealDetails.current = true;
@@ -596,8 +731,126 @@ window.__ModuleLoader__.load({
           reference.release();
           return;
         }
-        if (options.whenDraftExists !== 'keep') stageSessions.set(sessionKey, reference.sessionId);
+        stageSessions.set(sessionKey, reference.sessionId);
         setChat({ reference, action });
+      }
+
+      function changeRun(operation) {
+        if (runAction.current) return;
+        const ctrl = new AbortController();
+        runAction.current = ctrl;
+        setBusy(true);
+        setRunError('');
+        void operation(ctrl.signal).catch(failure => {
+          if (!ctrl.signal.aborted) setRunError(failure.message);
+        }).finally(() => {
+          runAction.current = null;
+          if (!ctrl.signal.aborted) setBusy(false);
+        });
+      }
+
+      function updateRun(run) {
+        if (!run) return;
+        runRefresh.current++;
+        setRuns(rows => [run, ...rows.filter(row => row.id !== run.id)]);
+      }
+
+      function startRun(mode, intake, files) {
+        changeRun(async signal => {
+          const conversation = ctx.get('conversation');
+          if (!conversation?.sendSession) throw new Error('当前 Harness 组合缺少会话发送组件。');
+          const reference = await openStageConversation(ctx, workspace, {}, signal);
+          let drafts = [];
+          let registered;
+          let shown = false;
+          let sent = false;
+          try {
+            drafts = conversation.createDrafts(reference.sessionId, files, true);
+            const attachments = drafts.map(item => item.id);
+            await waitForUploads(conversation, attachments, signal);
+            const title = (files[0]?.name || intake.trim().split(/\r?\n/)[0]).slice(0, 120);
+            const result = await api({ action: 'runStart', workspace }, signal, {
+              mode, title, intake, sessionId: reference.sessionId, files: files.map(file => file.name),
+            });
+            registered = result.run;
+            updateRun(registered);
+            const submission = await conversation.sendSession(reference.binding.session, result.prompt, attachments, 'queue', signal);
+            if (submission.kind !== 'success') throw new Error('执行消息未能发送，请重试。');
+            sent = true;
+            signal.throwIfAborted();
+            setChat({ reference, runId: registered.id });
+            shown = true;
+          } catch (failure) {
+            if (registered && !sent && !signal.aborted) {
+              try {
+                const { run } = await api({ action: 'runControl', workspace }, signal, { id: registered.id, control: 'stop' });
+                updateRun(run);
+              } catch { /* The progress poll keeps the run visible if the Host accepted it. */ }
+            }
+            throw failure;
+          } finally {
+            if (!sent && drafts.length) conversation.releaseDraftAttachments(drafts);
+            if (!shown) reference.release();
+          }
+        });
+      }
+
+      function openRun(run) {
+        changeRun(async signal => {
+          const reference = await openStageConversation(ctx, workspace, { sessionId: run.sessionId }, signal);
+          setChat({ reference, runId: run.id });
+        });
+      }
+
+      function controlRun(run, control) {
+        changeRun(async signal => {
+          if (control !== 'resume') {
+            const result = await api({ action: 'runControl', workspace }, signal, { id: run.id, control });
+            updateRun(result.run);
+            return;
+          }
+          const existing = chat?.runId === run.id ? chat.reference : null;
+          const reference = existing ?? await openStageConversation(ctx, workspace, { sessionId: run.sessionId }, signal);
+          let shown = false;
+          let dispatch;
+          try {
+            const result = await api({ action: 'runControl', workspace }, signal, { id: run.id, control });
+            dispatch = result.run;
+            updateRun(dispatch);
+            const text = `继续研序交付 ${run.id}。先核对上次进度和工作区已完成的改动，从记录的阶段或当前任务接续。若仍有待确认事项，报告阻塞并等待答复。`;
+            const sent = await reference.binding.session.prompt([{ type: 'text', text }], 'queue', signal);
+            if (!sent.ok) throw new Error(sent.error?.message || '继续消息未能发送。');
+            if (!existing) setChat({ reference, runId: run.id });
+            shown = true;
+          } catch (failure) {
+            if (dispatch) {
+              const result = await api({ action: 'runControl', workspace }, signal, {
+                id: run.id, control: 'sendFailed', expected: dispatch.updatedAt,
+              }).catch(() => null);
+              updateRun(result?.run);
+            }
+            throw failure;
+          } finally {
+            if (!existing && !shown) reference.release();
+          }
+        });
+      }
+
+      function downloadArtifact(id, file) {
+        changeRun(async signal => {
+          const query = new URLSearchParams({ action: 'artifact', workspace, id, file });
+          const response = await fetch(`/yansu/api?${query}`, { signal, credentials: 'same-origin' });
+          if (!response.ok) {
+            const data = await response.json().catch(() => null);
+            throw new Error(data?.error || '无法下载成果。');
+          }
+          const url = URL.createObjectURL(await response.blob());
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = file.split('/').at(-1);
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
       }
 
       async function request(action, params, { apply = false, resume, files = [], intake = '', mode, rules = '', refreshBoard = false } = {}) {
@@ -635,15 +888,11 @@ window.__ModuleLoader__.load({
           }
           if (action === 'rules') draft += `\n\n【规则调整要求】\n${rules.trim()}`;
           setPrompt(draft);
-          if (Object.hasOwn(chatTitles, action)) {
-            const sessionKey = stageSessionKey(workspace, action, result);
-            const closing = action === 'review' && result.ready;
-            const sessionId = closing ? stageSessions.get(sessionKey) : undefined;
-            await showChat(action, sessionKey, { sessionId, prompt: draft, files,
-              whenDraftExists: closing ? 'keep' : 'append' }, ctrl.signal);
-          } else {
-            ctx.get('uiWorkspace')?.startSession(workspace, { prompt: draft, whenDraftExists: 'append' });
-          }
+          const sessionKey = stageSessionKey(workspace, action, result);
+          const closing = action === 'review' && result.ready;
+          const sessionId = closing ? stageSessions.get(sessionKey) : undefined;
+          await showChat(action, sessionKey, { sessionId, prompt: draft, files,
+            whenDraftExists: closing ? 'keep' : 'append' }, ctrl.signal);
         } catch (failure) {
           if (!ctrl.signal.aborted) setError(failure.message);
         } finally {
@@ -651,14 +900,33 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function changeWorkspace(event) {
+      function changeWorkspace(id) {
         closePreview();
         setReport(null);
-        setWorkspace(event.target.value);
+        setRuns([]);
+        setRunError('');
+        setWorkspace(id);
         setTask('');
         setFilter('');
         setBaseline('HEAD');
         setSelectedStage(null);
+      }
+
+      async function addWorkspace(pick) {
+        setAddingWorkspace(true);
+        setWorkspaceError('');
+        try {
+          const path = pick ? await ctx.get('uiWorkspace').pickDirectory() : workspacePath.trim();
+          if (!path) return;
+          const { workspaceId: id, title, sessionIds } = await ctx.get('workspaces').create({ path });
+          setCatalog(rows => [...(rows ?? []).filter(item => item.id !== id), { id, title, sessionIds }]);
+          setWorkspacePath('');
+          if (id !== workspace) changeWorkspace(id);
+        } catch (failure) {
+          setWorkspaceError(failure.message);
+        } finally {
+          setAddingWorkspace(false);
+        }
       }
 
       function openDiff() {
@@ -675,9 +943,10 @@ window.__ModuleLoader__.load({
         node?.scrollIntoView({ block: 'nearest' });
       }
 
-      if (chat) return h('section', { className: 'ys-stage-chat', 'aria-labelledby': 'ys-stage-chat-title' },
+      const runCardProps = { busy, open: openRun, control: controlRun, download: downloadArtifact };
+      if (chat) return h('section', { className: 'ys-stage-chat' + (chat.runId ? ' ys-run-chat' : ''), 'aria-labelledby': 'ys-stage-chat-title' },
         h('header', { className: 'ys-stage-chat-header' },
-          button(chat.action === 'review' ? '返回验收面板' : '返回交付流程', { onClick: () => {
+          button(chat.action === 'review' ? '返回验收面板' : '返回工作台', { disabled: busy, onClick: () => {
             setChat(null);
             if (chat.action === 'review') {
               request('review', preview.params, { refreshBoard: true });
@@ -686,8 +955,11 @@ window.__ModuleLoader__.load({
               setSnapshot(value => value + 1);
             }
           } }),
-          h('h2', { id: 'ys-stage-chat-title' }, chatTitles[chat.action]),
+          h('h2', { id: 'ys-stage-chat-title' }, chat.runId ? '执行对话' : chatTitles[chat.action]),
           h('span', null, catalog?.find(item => item.id === workspace)?.title)),
+        chat.runId && h('div', { className: 'ys ys-chat-progress' },
+          runError && h('p', { className: 'ys-error', role: 'alert' }, runError),
+          chatRun && h(RunCard, { ...runCardProps, run: chatRun, embedded: true })),
         h(SessionProvider, { session: chat.reference }, renderSlot('yansu.conversation', {})));
 
       const taskBoard = report && h(Tasks, {
@@ -696,24 +968,44 @@ window.__ModuleLoader__.load({
       const currentVersion = report?.prdVersions?.find(row => row.current)?.version;
       const docShelf = report && h(DocumentShelf, { key: 'docs', report, currentVersion, request, busy });
       const previousChat = preview && stageSessions.get(stageSessionKey(workspace, preview.action, preview.data));
+      const currentRun = runs.find(run => !['done', 'stopped'].includes(run.status));
+      const latestResult = currentRun ? null : runs.find(run => run.status === 'done');
+      const recentRuns = runs.filter(run => run.id !== currentRun?.id && run.id !== latestResult?.id);
       return h('div', { className: 'ys' }, h('main', { className: 'ys-content' },
         h('header', { className: 'ys-top' },
           h('div', { className: 'ys-brand' }, h(BrandMark, { size: 42 }),
             h('div', null, h('h1', { 'aria-label': '研序' }, h(BrandWordmark)), h('p', null, '交付工作台'))),
           h('div', { className: 'ys-workspace' },
             h('label', { className: 'ys-field' }, h('span', null, '工作区'), h('select', {
-              value: workspace, onChange: changeWorkspace, disabled: !catalog?.length,
-            }, h('option', { value: '' }, '选择 Git 工作区'), (catalog ?? []).map(row => h('option', { key: row.id, value: row.id }, row.title)))),
+              value: workspace, onChange: event => changeWorkspace(event.target.value), disabled: !catalog?.length || busy || addingWorkspace,
+            }, h('option', { value: '' }, '选择工作区'), (catalog ?? []).map(row => h('option', { key: row.id, value: row.id }, row.title)))),
             button('刷新', { disabled: !workspace || busy, onClick: () => setSnapshot(value => value + 1) }))),
+        h('details', { className: 'ys-card ys-add-workspace', open: catalog?.length === 0 || undefined },
+          h('summary', null, '添加工作区'),
+          h('form', { className: 'ys-intake', onSubmit: event => { event.preventDefault(); addWorkspace(false); } },
+            h('label', { className: 'ys-intake-field' }, h('strong', null, '本机目录'),
+              h('input', { value: workspacePath, placeholder: '输入绝对路径', disabled: busy || addingWorkspace,
+                onChange: event => setWorkspacePath(event.target.value) })),
+            h('div', { className: 'ys-intake-actions' },
+              button('选择文件夹', { disabled: busy || addingWorkspace, onClick: () => addWorkspace(true) }),
+              h('button', { type: 'submit', disabled: busy || addingWorkspace || !workspacePath.trim() }, '添加目录')),
+            workspaceError && h('p', { className: 'ys-error', role: 'alert' }, workspaceError))),
         error && !preview && h('p', { className: 'ys-error ys-notice', role: 'alert' }, error),
+        runError && h('p', { className: 'ys-error ys-notice', role: 'alert' }, runError),
         !catalog && !error && h('p', { className: 'ys-notice', role: 'status' }, '正在读取工作区…'),
-        catalog?.length === 0 && h('p', { className: 'ys-notice' }, '请从 Harness 侧栏添加一个 Git 工作区。'),
-        catalog?.length > 0 && !workspace && h('p', { className: 'ys-notice' }, '选择一个 Git 工作区以查看交付进度。'),
+        catalog && !workspace && h('p', { className: 'ys-notice' }, '添加或选择一个文件夹即可开始，普通目录和 Git 仓库均可使用。'),
         busy && !report && h('p', { className: 'ys-notice', role: 'status' }, '正在读取交付进度…'),
+        workspace && h(Fragment, null,
+          currentRun && h(RunCard, { ...runCardProps, run: currentRun }),
+          latestResult && h(RunCard, { ...runCardProps, run: latestResult }),
+          h(Intake, { key: workspace, busy, locked: Boolean(currentRun), start: startRun }),
+          recentRuns.length > 0 && h('details', { className: 'ys-card ys-run-history' }, h('summary', null, '交付记录'),
+            h('div', { className: 'ys-history-list' }, recentRuns.map(run => h(RunCard, { key: run.id, ...runCardProps, run }))))),
         report && h(Fragment, null,
+          h('h2', { className: 'ys-manual-title' }, '逐步交付'),
           h(Overview, { report, currentVersion, delivery, selectedStage, setSelectedStage, busy, request, selectTask, openDiff, openTaskBoard }),
           h('div', { className: 'ys-board' }, report.tasks.length ? [taskBoard, docShelf] : [docShelf, taskBoard]),
-          h(DiffControls, { diffRef, git: report.git, baseline, setBaseline, busy, request })),
+          report.git.available && h(DiffControls, { diffRef, git: report.git, baseline, setBaseline, busy, request })),
         preview && h(Preview, { key: preview.action, panel: preview, close: closePreview, selected: checked, setSelected: setChecked, busy, error, prompt,
           viewVersion: version => request('document', { kind: 'prd', version }),
           refresh: preview.action === 'review' ? () => request('review', preview.params, { refreshBoard: true }) : undefined,
@@ -986,6 +1278,33 @@ window.__ModuleLoader__.load({
         background: transparent; color: inherit; font: inherit; cursor: pointer;
       }
       .ys-stage-chat-header button:hover { background: var(--dsw-alias-bg-hover, #7a89aa1a); }
+      .ys-intake, .ys-run { padding: 16px; display: grid; gap: 10px; }
+      .ys-content > :is(.ys-add-workspace, .ys-run, .ys-intake, .ys-run-history) { margin-bottom: 12px; }
+      .ys .ys-manual-title { margin: 22px 0 10px; }
+      .ys-intake-field { display: grid; gap: 4px; min-width: 0; }
+      .ys-intake-field textarea { width: 100%; resize: vertical; }
+      .ys-add-workspace > summary, .ys-run-history > summary { padding: 11px 16px; }
+      .ys-add-workspace form { padding-top: 0; }
+      .ys-mode-picker, .ys-intake-actions, .ys-run-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .ys-mode-picker button[aria-pressed="true"] { color: var(--ys-accent-text); border-color: var(--ys-focus); background: var(--ys-tint); }
+      .ys-run-heading { justify-content: space-between; }
+      .ys-run-heading h2, .ys-run-copy { overflow-wrap: anywhere; }
+      .ys-run-state { color: var(--ys-accent-text); background: var(--ys-tint); border-radius: 6px; padding: 3px 8px; }
+      .ys .ys-run-stages, .ys-run-tasks, .ys-run-files { list-style: none; padding: 0; margin: 0; }
+      .ys .ys-run-stages { display: flex; flex-wrap: wrap; gap: 6px; }
+      .ys-run-stages li { color: var(--ys-muted); background: var(--ys-soft); padding: 3px 8px; border-radius: 5px; font-size: 13px; }
+      .ys-run-stages li[aria-current="step"] { color: var(--ys-accent-text); background: var(--ys-tint); font-weight: 700; }
+      .ys-run-tasks li { display: flex; align-items: start; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--ys-line); }
+      .ys-run-files { display: flex; flex-wrap: wrap; gap: 6px; }
+      .ys-run-files li { min-width: 0; max-width: 100%; }
+      .ys-run-files button { overflow-wrap: anywhere; text-align: left; }
+      .ys-run-copy { white-space: pre-wrap; }
+      .ys-result, .ys-history-list { display: grid; gap: 8px; }
+      .ys-result { padding: 12px; background: var(--ys-soft); border-radius: 10px; }
+      .ys-history-list { padding: 0 12px 12px; }
+      .ys-run-chat { grid-template-rows: auto auto minmax(0, 1fr); }
+      .ys-chat-progress { height: auto; max-height: 33vh; padding: 8px 16px; }
+      .ys-chat-progress .ys-run { padding: 10px; }
       @media (max-width: 500px) {
         .ys-prd-mode-options { grid-template-columns: minmax(0, 1fr); }
       }
@@ -1031,6 +1350,6 @@ window.__ModuleLoader__.load({
       }, props => h(Panel, { ...props, ctx, stageSessions })));
       ctx.slots.inject('yansu.conversation', () => ctx.slots.register({ name: 'yansu.conversation' }, ConversationContent));
     }
-    return { inject: ['slots', 'uiWorkspace'], apply };
+    return { inject: ['slots', 'uiWorkspace', 'workspaces', 'sessions', 'conversation'], apply };
   },
 });

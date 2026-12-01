@@ -293,12 +293,35 @@ test('generates an append-only review record from structured evidence and reject
   await assert.rejects(prepareReviewRecord(changed, { ...input, expectedReview: failed.reviewToken }, 'qa-session'), /候选代码/);
 });
 
-test('refuses to inspect Markdown through symlinks and requires the Git root', async t => {
+test('refuses to inspect Markdown through symlinks and only enables Git baselines at the root', async t => {
   const root = await fixture(t);
   const contents = await readFile(join(root, 'docs/PRD.md'));
   await writeFile(join(root, 'outside-prd.md'), contents);
   await rm(join(root, 'docs/PRD.md'));
   await symlink(join(root, 'outside-prd.md'), join(root, 'docs/PRD.md'));
   await assert.rejects(openProject(root), /实际文件路径/);
-  await assert.rejects(openProject(join(root, 'src')), /仓库根目录/);
+  const folder = await openProject(join(root, 'src'));
+  assert.equal(overview(folder).git.available, false);
+  await assert.rejects(taskDiff(folder, { ref: 'HEAD' }), /Git 仓库根目录/);
+});
+
+test('validates and reviews tasks in an ordinary folder', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'yansu-folder-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'docs'));
+  await mkdir(join(root, 'src'));
+  await writeFile(join(root, 'docs/PRD.md'), prd);
+  await writeFile(join(root, 'docs/DESIGN.md'), design);
+  await writeFile(join(root, 'docs/TASKS.md'), makeTask('TASK-001', { file: 'src' }));
+  await writeFile(join(root, 'src/order.js'), 'export const format = "csv";\n');
+  const project = await openProject(root);
+  assert.equal(project.git.available, false);
+  assert.equal(startTask(project, { taskId: 'TASK-001', owner: 'Dev' }).ready, true);
+  await writeFile(join(root, 'docs/TASKS.md'), makeTask('TASK-001', { status: 'REVIEW', file: 'src' }));
+  const underReview = await openProject(root);
+  const first = await checkReview(underReview, { taskId: 'TASK-001' });
+  assert.equal(first.canReview, true);
+  assert.deepEqual(first.files, ['src/order.js']);
+  await writeFile(join(root, 'src/order.js'), 'export const format = "tsv";\n');
+  assert.notEqual((await checkReview(underReview, { taskId: 'TASK-001' })).candidate, first.candidate);
 });
