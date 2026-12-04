@@ -88,6 +88,6 @@ dsh --profile yansu-dev
 
 运行 npm test 验证项目流程与示例。发布前用 npm run check:release -- <上一版 Git 提交> 核对版本、README 和每张截图，用 npm pack --dry-run 检查安装包中的 README、示例和截图。每次提升 package.json 的版本，都需要同步更新 README 的安装版本与工作流说明，并用该版本实际运行的 Harness 界面替换 README 的截图。测试与安装验证通过后，把同一版本发布到 npm，并核对 registry 的版本。
 
-安装兼容的 Harness、Chrome 和 Playwright 后，可以运行 node scripts/capture-workflow.mjs 复现截图和界面检查。脚本使用临时配置和订单导出样例，实际核对 PRD 确认、设计确认、结项和下载。Playwright 安装在外部时，可用 YANSU_PLAYWRIGHT_MODULE 指定该包的入口文件。
+安装兼容的 Harness、Chrome 和 Playwright 后，可以运行 node scripts/capture-workflow.mjs 复现截图和界面检查。脚本使用临时配置和订单导出样例，实际核对 PRD 确认、设计确认、结项和下载，并离线复验一键交付的测试失败、修复和归档流程。Playwright 安装在外部时，可用 YANSU_PLAYWRIGHT_MODULE 指定该包的入口文件。
 
 欢迎在 [Issues](https://github.com/farmertzc-star/dsh-yansu/issues) 记录实际团队使用时的交接卡点、返工原因和需求。修复和示例可以通过 [Pull Requests](https://github.com/farmertzc-star/dsh-yansu/pulls) 提交。

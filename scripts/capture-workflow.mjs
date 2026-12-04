@@ -4,6 +4,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 
+import { verifyAutomatic } from './verify-automatic-delivery.mjs';
+
 const { chromium } = await import(process.env.YANSU_PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.YANSU_PLAYWRIGHT_MODULE).href : 'playwright');
 
@@ -160,6 +162,7 @@ try {
   if (await readFile(await prdFile.path(), 'utf8') !== originalPrd) throw new Error('PRD snapshot changed');
   await show('关闭', dialog);
   await screenshot('workbench-overview');
+  await verifyAutomatic(page, project);
   await cp(screenshots, resolve(repo, 'docs/images/workflow'), { recursive: true });
   console.log('通过实际 Harness 界面检查审批、结项和下载，并更新 8 张截图。');
 } finally {

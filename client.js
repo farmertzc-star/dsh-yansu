@@ -646,7 +646,7 @@ window.__ModuleLoader__.load({
       const [actor, setActor] = useState('');
       const [accepted, setAccepted] = useState(false);
       const state = runStates[run.status] ?? run.status;
-      const awaiting = run.status === 'review' && run.proposal;
+      const awaiting = run.status === 'review' ? run.proposal : null;
       useEffect(() => setAccepted(false), [awaiting?.candidate.digest]);
       const canResume = ['waiting', 'paused', 'review'].includes(run.status);
       const canPause = ['dispatching', 'running', 'blocked'].includes(run.status);
