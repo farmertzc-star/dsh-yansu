@@ -1,146 +1,93 @@
 # 研序 · 轻量研发交付
 
-研序是 DeepSeek Harness 的工作区插件。普通目录和 Git 仓库都可以用来交付。研序内可以从一句需求开始快速实现，也可以上传 PRD 一键完成技术设计、任务拆分、实施和验证。需要负责人逐步确认时，可以使用基于 Markdown 的逐步交付。
+研序是 DeepSeek Harness 的工作区插件。把完整需求资料整理为一份 PRD，确认版本后交给 Agent 实现，最后根据验证证据验收并归档成果。普通目录和 Git 仓库都可以作为工作区。
 
-## 反馈与贡献
-
-你是怎么把研序用到团队里的？哪些环节用起来顺手，哪些地方还得绕一下？欢迎聊聊你的使用体验。遇到疑问，或者想到一种更顺手的做法，也可以开个 Issue 一起讨论。 [交流使用体验](https://github.com/farmertzc-star/dsh-yansu/issues)
-
-如果你愿意动手，一段更清楚的说明、一个来自实际项目的示例、一次小修复，都是很好的起点。欢迎提交 PR，一起把研序做得更贴近日常研发。 [参与贡献](https://github.com/farmertzc-star/dsh-yansu/pulls)
+![研序交付工作台](docs/images/workflow/workbench-overview.png)
 
 ## 安装
 
-`0.2.0` 面向 DeepSeek Harness `0.2.2-rc.5`。首次使用时，可在工作台添加本机目录。已有工作区时，从工作区下拉菜单选择「添加工作区…」打开弹窗。
+研序 **0.3.0** 适配 DeepSeek Harness **0.2.2-rc.5**。在 Harness 的「插件 → 添加插件」中输入 dsh-yansu@0.3.0，完成安装并启用。侧栏打开「研序」，添加或选择本机工作区。
 
-### macOS Desktop
+如果插件详情里的来源为 GitHub，可先卸载旧插件，再从 npm 安装。工程文档、审批和交付记录保存在工作区中。
 
-完全退出 DeepSeek Harness，运行下面的命令从 GitHub 安装。安装完成后重新打开应用，在侧栏选择「研序」。
+### macOS 命令行
 
-```sh
+退出 Harness 后安装，随后重新打开应用。
+
+~~~sh
 '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' \
-  plugin --profile desktop add 'git+https://github.com/farmertzc-star/dsh-yansu.git'
-```
+  plugin --profile desktop add dsh-yansu@0.3.0
+~~~
 
-可以在应用的「插件」页面禁用或卸载研序。使用命令卸载时，先退出应用，再运行相同的 CLI，参数改为 `plugin --profile desktop remove dsh-yansu`。
+### Web 配置
 
-### Web profile
+新建一个独立配置。--from-default-profile 会重置同名配置，请替换成一个新名称。
 
-用兼容版本的 `dsh` 创建一个新 profile，再安装并启动。`--from-default-profile` 会重置同名 profile，请使用一个新名字。
-
-```sh
+~~~sh
 dsh --profile yansu-dev --from-default-profile web --dump-config
-dsh plugin --profile yansu-dev add 'git+https://github.com/farmertzc-star/dsh-yansu.git'
+dsh plugin --profile yansu-dev add dsh-yansu@0.3.0
 dsh --profile yansu-dev
-```
+~~~
 
-## 使用
+## 从需求资料到交付
 
-在侧栏打开「研序」，选择工作区。需要提交历史和任务差分时，选择 Git 仓库根目录。
-
-新工作区会直接显示「启动交付」。已有需求、任务或运行记录的项目会优先显示进度，可通过右上角「快速交付」打开启动表单。
-
-| 交付方式 | 适合的需求 | 操作 |
+| 方式 | 适用范围 | 从哪里开始 |
 | --- | --- | --- |
-| 快速实现 | 一个目标明确的小改动或文件成果 | 填写目标和验收条件，点「开始实现」。 |
-| PRD 一键交付 | 范围、约束和验收条件已明确的需求 | 上传 PRD 或粘贴正文，点「开始一键交付」。研序会展示技术设计、任务拆分、实施进度和验证结果。 |
-| 逐步交付 | 涉及共享契约、需要负责人确认设计或需要独立审核的改动 | 按需求、设计、任务、开发和验收依次交接，进度以 `TASKS` 为准。 |
+| PRD 一键交付 | 范围与验收条件已确认，适合连续推进 | 导入资料并确认当前 PRD，选择「按此 PRD 一键交付」。 |
+| 逐步交付 | 共享契约、权限、数据或发布影响需要负责人分阶段确认 | 使用同一份 PRD，从「架构设计」开始，逐步确认设计、任务及验收。 |
+| 快速实现 | 目标明确的小改动或独立文件 | 在「快速实现」输入目标和验收条件，完成后核对候选及验证证据。 |
 
-### 自动交付
+### 整理并确认 PRD
 
-启动后会进入研序内的执行对话。进度取自实际记录的阶段与任务状态。遇到关键需求缺口时，运行会显示「需要处理」，在对话中补充即可。文件与命令操作遵循会话权限，授权请求在同一执行对话中处理。
-
-「暂停」中断当前执行并保留已完成的修改、设计和任务状态。「继续执行」沿用同一会话，重新核对当前工作区后接续。会话结束但未提交成果时，可打开对话检查原因或继续运行。
-
-完成后，工作台展示交付说明、验证证据和可下载文件。成果文件保存在工作区，单文件下载上限为 16 MiB。文件内容变化后，可从工作区查看当前版本。运行记录保存在工作区的 `.yansu/runs.json`，每个工作区同时跟踪一次自动交付，最多保留 12 次运行记录。
-
-### 逐步交付
-
-1. 在「需求接入」查看当前 PRD 版本、修改需求或导入更新。更新时先选「补充」「替换」或「新版本」，再选择或拖入一个或多个需求文件，也可粘贴说明。已有 PRD 缺少稳定 ID 时可点「整理现有 PRD」。确认需求调整时归档旧 PRD，并复核关联设计。
-2. 在「架构设计」讨论或复核方案，由负责人确认。在「任务编排」预览本轮可编排的需求。只有已确认设计且尚未关联任务的需求进入范围。点「返回工作台」会刷新进度，同一次 Harness 运行中可从对应入口继续上次对话。Git 仓库可通过「任务差分」比较提交基线和当前工作区。
-3. 选中一项任务，填写或确认执行者，点击「检查执行条件」。通过后在研序内打开开发会话并发送草稿。由独立会话或另一位参与者执行验收。
-4. 对 `REVIEW` 状态的任务点击「检查验收」。在独立审核会话中运行测试，由 `yansu_review_record` 生成标准记录并确认写入。点「返回验收面板」即可查看审核者、测试证据、结论和状态变更预览。通过后点「确认结项」，在会话发送草稿，复检通过后更新 `TASKS`。涉及上线时，把制品、配置、迁移、验证、监控和回滚交给运维。
-
-点「协作规则」旁的「自定义规则」可输入调整要求，预览对 `AGENTS.md` 的修改。所有交付对话都显示在研序内。文档补丁按当前会话权限确认和应用。点「刷新」重新读取文档和进度。
-
-### 逐步交付截图
-
-![DeepSeek Harness 中的研序交付工作台，展示流程阶段、任务和工程文档](docs/images/workflow/workbench-overview.png)
+1. 在「需求接入」导入文件或粘贴原始说明。Agent 在对话内整理需求来源、稳定 REQ ID 和验收条件，并预览文档变更。项目负责人在对话中确认补丁后，回到工作台打开 PRD。
+2. 输入确认人并选择「确认当前 PRD」。研序记录版本、内容摘要和确认人。一键交付要求本轮需求都已明确，并且标为「风险：需设计确认」的条目已关联确认设计；逐步交付可以先处理已经明确的条目。
+3. 更新资料时，可选择「补充」「替换」或「新版本」。相同内容无需升版。保存变更后重新确认 PRD，涉及的设计需重新确认。已有项目可直接审阅并确认现有 PRD。
 
 <details>
-<summary>查看各阶段截图</summary>
+<summary>需求接入和资料导入截图</summary>
 
-**需求接入**
-
-![需求接入页面，可修改需求、导入或查看 PRD](docs/images/workflow/requirements-intake.png)
-
-**导入或更新 PRD**
-
-![PRD 导入面板，支持补充、替换和新版本三种更新方式](docs/images/workflow/prd-import.png)
-
-**架构设计**
-
-![架构设计页面，可复核或查看技术设计](docs/images/workflow/architecture-design.png)
-
-**任务编排**
-
-![任务编排页面，可查看任务清单和需求关联进度](docs/images/workflow/task-planning.png)
-
-**开发与验收**
-
-![开发与验收页面，可查看任务工作台和任务差分](docs/images/workflow/development-review.png)
+![需求接入](docs/images/workflow/requirements-intake.png)
+![导入需求资料](docs/images/workflow/prd-import.png)
 
 </details>
 
-## 文档格式
+### 实现、验证和验收
 
-优先复用现有文档。对于自定义位置，可以在根目录的 `AGENTS.md` 里标注路径。
+**一键交付**从已确认的 PRD 开始。工作台显示设计、关联需求的任务和验证候选。Agent 先登记候选及验证命令，再用 Harness 执行测试。实际命令失败时可修复并重新验证。适合人工检查的成果会明确标记为人工验收。负责人核对证据及未关闭问题后，选择「确认验收并交付」。暂停和继续会沿用原会话。PRD 变更后需要从新基线启动。
 
-```md
-- PRD: `docs/PRD.md`
-- DESIGN: `docs/DESIGN.md`
-- TASKS: `docs/TASKS.md`
-- Reviews: `docs/reviews`
-```
+**逐步交付**先审阅设计文档并在工作台确认设计，然后编排带需求、设计、依赖、目标文件和验收标准的任务。选中任务并通过执行预检后打开开发会话。开发完成时将任务推进到 REVIEW，由独立会话运行必要验证，通过 yansu_review_record 生成审核记录。在「验收检查」核对结果并选择「确认结项并归档」，研序复检候选、生成清单，并更新任务状态。已写为 DONE 的旧任务可以重新检查验收并补充归档。
 
-需求使用 `## REQ-001 需求名称`。设计使用 `## DES-001 技术契约` 或明确的 `## §4.2 技术契约`，通过 `需求` 字段关联 `REQ`。可执行任务对应的设计应为 `APPROVED`。标题块和带字段名的 Markdown 表格都可使用。无法识别的旧格式可以通过初始化会话整理，保留原始条目及 ID。
+<details>
+<summary>一键启动、技术设计、任务编排和验收截图</summary>
 
-PRD 导入有内容变化时使用同一个生效路径，并在首行记录 `<!-- yansu:prd-version v2 -->`。无版本标记的现有 PRD 视作 v1，更新前保存至相邻的 `PRD.md.versions/v1.md`。在「历史版本」中可切换预览。当前 PRD 参与需求统计和任务拆分。三种更新方式都在负责人确认补丁后生效，重复导入相同需求无需升版。
+![从已确认的 PRD 启动一键交付](docs/images/workflow/one-click-delivery.png)
+![技术设计确认](docs/images/workflow/architecture-design.png)
+![任务编排](docs/images/workflow/task-planning.png)
+![审核结果与结项](docs/images/workflow/development-review.png)
 
-| 更新方式 | 适用范围 |
-| --- | --- |
-| 补充（默认） | 新增需求，或补齐已有条目的细节和验收标准。冲突单独待确认。 |
-| 替换 | 按 REQ ID 或唯一的需求名称替换指定条目，沿用原 ID。 |
-| 新版本 | 用完整资料编制下一版基线。对照当前 PRD 核对增删改，明确确认撤销后保留原 ID 并标为已废弃。 |
+</details>
 
-```md
-## TASK-001 实现导出范围校验
+### 获取交付物
 
-- 需求：REQ-001
-- 设计：DES-001
-- 优先级：P1
-- 状态：TODO
-- 负责人：待分配
-- 依赖：无
-- 目标文件：`src/orders/export.js`、`test/orders/export.test.js`
-- 验收标准：拒绝超过上限的日期区间，边界测试通过。
-```
+「交付归档」可以查看以往的验收清单。清单记录 PRD 版本与摘要，并提供当时确认的 PRD 副本。清单还包括关联需求、验证证据、候选文件和有校验值的制品。Git 工作区的清单还会记录基准提交和本地变更。归档的制品从工作区的 .yansu 中下载，工作区当前文件被修改后仍可以取回已验收制品。单个可下载成果上限为 16 MiB。
 
-任务状态为 `TODO`、`IN_PROGRESS`、`BLOCKED`、`REVIEW`、`DONE`。使用 `阻塞原因` 记录阻塞。已完成任务如需后续修改，差分会建议新 ID。用 `来源任务` 和 `变更键` 保留关联，重复计算时可识别已采用的后续任务。
+![交付清单与下载](docs/images/workflow/delivery-manifest.png)
 
-默认在 `docs/reviews/TASK-001-review.md` 追加审核轮次。`候选摘要` 由插件生成，绑定定义的任务文件与相关需求、设计。审核证据应引用真实命令、日志或 CI。项目负责人确认审核者身份和证据来源。
+## 工程文档
 
-```md
-## 第 1 轮
+默认使用 AGENTS.md、docs/PRD.md、docs/DESIGN.md、docs/TASKS.md 和 docs/reviews/。已有文档可以沿用，在 AGENTS.md 里用 PRD、DESIGN、TASKS 和 Reviews 字段配置路径。需求、设计和任务支持带字段的 Markdown 标题块及表格。
 
-- 候选摘要：从「检查验收」复制 64 位摘要
-- 审核者：QA 姓名或审核会话标识
-- 测试结果：PASS
-- 测试证据：实际运行的命令、结果和日志位置
-- 结论：PASS
-- 未关闭P0/P1：0
-- 发布交接：涉及上线时填写制品、目标环境、验证、监控与回滚引用
-```
+- **PRD** 用 REQ-001 等稳定标识，并写出来源、业务约束和可核验的验收标准。历史版本位于 PRD.md.versions/。
+- **DESIGN** 用 DES-001 等稳定标识，关联 REQ，并记录接口、数据约束、兼容性、验证和回滚。设计对其关联的需求版本作确认。
+- **TASKS** 记录 TASK ID、REQ 与 DES、优先级、负责人、依赖、目标文件、验收标准和状态。前置任务需有交付归档。Git 工作区可用「任务差分」查看影响，已交付任务的后续变化可以建立关联任务。
+- **Reviews** 记录每轮候选摘要、审核者、测试证据、PASS/FAIL、未关闭 P0/P1 和适用时的发布交接。涉及上线时，记下制品、目标环境、迁移、验证、监控和回滚。
 
-## 开发与验证
+试运行可使用 [订单 CSV 导出示例](examples/order-export/README.md)。样例包含两份原始资料、PRD、设计、任务和可运行测试。
 
-`index.js` 是 Cordis Host，`client.js` 是 DSH 客户端入口，`lib/` 包含工作区读取、Markdown 解析、差分、预检和运行状态逻辑。逐步交付使用 `yansu_workflow` 复检版本，自动交付使用 `yansu_run_progress` 记录阶段、任务和成果。运行 `npm test` 验证 Git 仓库与普通目录中的工作流，运行 `npm pack` 生成安装包。
+## 开发与版本发布
+
+运行 npm test 验证项目流程与示例。发布前用 npm run check:release -- <上一版 Git 提交> 核对版本、README 和每张截图，用 npm pack --dry-run 检查安装包中的 README、示例和截图。每次提升 package.json 的版本，都需要同步更新 README 的安装版本与工作流说明，并用该版本实际运行的 Harness 界面替换 README 的截图。测试与安装验证通过后，把同一版本发布到 npm，并核对 registry 的版本。
+
+安装兼容的 Harness、Chrome 和 Playwright 后，可以运行 node scripts/capture-workflow.mjs 复现截图和界面检查。脚本使用临时配置和订单导出样例，实际核对 PRD 确认、设计确认、结项和下载。Playwright 安装在外部时，可用 YANSU_PLAYWRIGHT_MODULE 指定该包的入口文件。
+
+欢迎在 [Issues](https://github.com/farmertzc-star/dsh-yansu/issues) 记录实际团队使用时的交接卡点、返工原因和需求。修复和示例可以通过 [Pull Requests](https://github.com/farmertzc-star/dsh-yansu/pulls) 提交。

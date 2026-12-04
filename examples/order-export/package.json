@@ -1,0 +1,6 @@
+{
+  "name": "yansu-order-export-example",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}

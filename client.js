@@ -26,9 +26,9 @@ window.__ModuleLoader__.load({
     const chatTitles = { requirements: '需求整理', revisePrd: '需求变更', importPrd: 'PRD 导入', design: '技术设计',
       plan: '任务编排', review: '任务验收', initialize: '初始化', start: '任务开发', diff: '任务差分', rules: '协作规则' };
     const runModes = { quick: '快速实现', prd: 'PRD 一键交付' };
-    const runStages = { design: '技术设计', plan: '任务拆分', implement: '实施', verify: '验证' };
+    const runStages = { design: '技术设计', plan: '任务拆分', implement: '实施', verify: '验证', review: '验收' };
     const runStates = { dispatching: '正在启动', waiting: '等待继续', running: '执行中', blocked: '需要处理',
-      pausing: '正在暂停', paused: '已暂停', done: '已交付', stopped: '已结束' };
+      review: '等待负责人验收', pausing: '正在暂停', paused: '已暂停', done: '已交付', stopped: '已结束' };
     const addWorkspaceOption = '__yansu_add_workspace__';
     const prdModes = [
       { value: 'supplement', label: '补充', description: '新增需求或补齐细节，保留现有规则。' },
@@ -37,7 +37,9 @@ window.__ModuleLoader__.load({
     ];
 
     function stageSessionKey(workspace, action, data) {
-      return action === 'review' ? JSON.stringify([workspace, action, data.task.id, data.candidate]) : `${workspace}:${action}`;
+      if (action === 'review') return JSON.stringify([workspace, action, data.task.id, data.candidate]);
+      if (action === 'start') return JSON.stringify([workspace, action, data.task.id]);
+      return workspace + ':' + action;
     }
 
     const button = (label, options = {}) => h('button', { type: 'button', ...options }, label);
@@ -118,37 +120,17 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function waitForUploads(conversation, ids, signal) {
-      if (!ids.length) return Promise.resolve();
-      const store = conversation.fileUploads;
-      return new Promise((resolve, reject) => {
-        const stop = () => finish(signal.reason);
-        const timer = setTimeout(() => finish(new Error('PRD 上传超时，请重试。')), 120000);
-        function finish(error) {
-          clearTimeout(timer);
-          off();
-          signal.removeEventListener('abort', stop);
-          if (error) reject(error);
-          else resolve();
-        }
-        function check() {
-          const uploads = ids.map(id => store.getSnapshot()[id]);
-          const failed = uploads.find(upload => upload?.status === 'error');
-          if (failed) finish(new Error(failed.message || 'PRD 上传失败。'));
-          else if (uploads.every(upload => upload?.status === 'ready')) finish();
-        }
-        const off = store.subscribe(check);
-        signal.addEventListener('abort', stop, { once: true });
-        if (signal.aborted) stop();
-        else check();
-      });
-    }
-
     function issueList(issues) {
       return issues?.length ? h('ul', { className: 'ys-issues' }, issues.map((issue, index) => h('li', { key: index }, issue))) : null;
     }
 
+    function taskState(task) {
+      return task.status === 'DONE' && task.seal === null ? 'REVIEW' : task.status;
+    }
+
     function taskStatus(task) {
+      if (taskState(task) !== task.status) return h('span', { className: 'ys-status ys-REVIEW' }, '待确认结项');
+      if (typeof task.id === 'number' && task.status === 'DONE') return h('span', { className: 'ys-status ys-REVIEW' }, '实现完成');
       return h('span', { className: 'ys-status ys-' + (task.status ?? 'unknown') }, states[task.status] ?? '状态待确认');
     }
 
@@ -265,7 +247,8 @@ window.__ModuleLoader__.load({
         } }, h('label', { className: 'ys-field' }, h('span', null, '执行者'), h('input', {
           value: owner, placeholder: '姓名或 Agent 标识', maxLength: 80, onChange: event => setOwner(event.target.value),
         })), h('button', { type: 'submit', className: 'ys-primary', disabled: busy }, '检查执行条件')),
-        ['REVIEW', 'DONE'].includes(task.status) && button('检查验收', { disabled: busy, onClick: () => request('review', { taskId: task.id }) }));
+        task.seal ? button('查看交付清单', { disabled: busy, onClick: () => request('delivery', { key: task.seal.key }) })
+          : ['REVIEW', 'DONE'].includes(task.status) && button('检查验收', { disabled: busy, onClick: () => request('review', { taskId: task.id }) }));
     }
 
     function Tasks({ report, filter, setFilter, tasks, focused, selectTask, owner, setOwner, request, busy, detailRef, boardRef }) {
@@ -413,6 +396,38 @@ window.__ModuleLoader__.load({
           h('p', { className: 'ys-muted' }, '在会话中发送草稿，审阅变更补丁后再确认应用。')) : issueList(data.problems));
     }
 
+    function ActorField({ actor, setActor, busy, label = '确认人' }) {
+      return h('label', { className: 'ys-field ys-actor' }, h('span', null, label),
+        h('input', { value: actor, maxLength: 80, placeholder: '姓名或团队身份', disabled: busy,
+          onChange: event => setActor(event.target.value) }));
+    }
+
+    function ApprovalDetails({ data, form, busy }) {
+      const baseline = data.baseline;
+      const designs = data.designs ?? [];
+      if (!baseline && !designs.length) return null;
+      const pending = designs.filter(row => row.eligible && !row.approval);
+      const confirmable = baseline && !baseline.approval && baseline.requirements.some(row => row.state === 'confirmed');
+      return h('section', { className: 'ys-approval', 'aria-label': '版本确认' },
+        baseline && h('div', null,
+          h('strong', null, baseline.approval ? 'PRD 已确认' : 'PRD 等待确认'),
+          h('p', { className: 'ys-muted' }, baseline.approval
+            ? baseline.version + ' · ' + baseline.approval.actor
+            : '核对文档里的需求来源与验收标准，再确认当前版本。'),
+          h('ul', { className: 'ys-scope' }, baseline.requirements.map(row =>
+            h('li', { key: row.id }, h('code', null, row.id), h('strong', null, row.title),
+              h('small', null, row.state === 'confirmed' ? row.acceptance : row.state === 'retired' ? '已废弃' : '待处理'))))),
+        (confirmable || pending.length > 0) && h(ActorField, { ...form, busy }),
+        confirmable && primary('确认当前 PRD', { disabled: busy || !form.actor.trim(), onClick: () =>
+          form.confirm({ kind: 'prd', key: baseline.key, actor: form.actor.trim() }) }),
+        designs.length > 0 && h('ul', { className: 'ys-scope' }, designs.map(row => h('li', { key: row.id },
+          h('code', null, row.id), h('strong', null, row.title),
+          row.approval ? h('small', null, '已确认 · ' + row.approval.actor) :
+            row.eligible ? button('确认此设计', { disabled: busy || !form.actor.trim(), onClick: () =>
+              form.confirm({ kind: 'design', key: row.key, designId: row.id, actor: form.actor.trim() }) })
+              : h('small', null, '设计待完善')))));
+    }
+
     function previewContent(panel, selected, setSelected, form, viewVersion, busy) {
       const { data, action, params } = panel;
       if (action === 'document') {
@@ -425,9 +440,31 @@ window.__ModuleLoader__.load({
               data.versions.length > 1 && h('label', { className: 'ys-field' }, h('span', null, '查看版本'),
                 h('select', { value: data.version, disabled: busy, onChange: event => viewVersion(event.target.value) },
                   data.versions.map(row => h('option', { key: row.version, value: row.version }, row.version + (row.current ? ' · 当前' : ' · 历史')))))),
-            h('pre', { className: 'ys-document' }, data.text || '文档为空。')),
+            h('pre', { className: 'ys-document' }, data.text || '文档为空。'),
+            h(ApprovalDetails, { data, form, busy })),
         };
       }
+      if (action === 'deliveryHistory') return {
+        title: '历史交付清单',
+        content: data.length ? h('ul', { className: 'ys-scope' }, data.map(row => h('li', { key: row.key },
+          h('strong', null, row.title), h('small', null, [row.prd, row.actor, row.at?.slice(0, 10)].filter(Boolean).join(' · ')),
+          button('查看交付清单', { disabled: busy, onClick: () => form.showManifest(row.key) }))))
+          : h('p', null, '本工作区暂无已归档的交付。'),
+      };
+      if (action === 'delivery') return {
+        title: '交付清单', subtitle: data.title,
+        content: h(Fragment, null,
+          h('dl', { className: 'ys-fields' },
+            h('dt', null, '验收人'), h('dd', null, data.actor),
+            data.contract && h(Fragment, null, h('dt', null, 'PRD 版本'), h('dd', null, data.contract.version)),
+            h('dt', null, '候选版本'), h('dd', null, h('code', null, data.candidate.digest)),
+            h('dt', null, '验证证据'), h('dd', null, data.evidence.evidence)),
+          button('下载交付清单', { disabled: busy, onClick: () => form.saveManifest(data) }),
+          data.contract?.approval?.snapshot && button('下载已确认 PRD', { disabled: busy, onClick: () =>
+            form.getArtifact(params.key, data.contract.approval.snapshot.path) }),
+          data.artifacts.length > 0 && h('ul', { className: 'ys-run-files' }, data.artifacts.map(file => h('li', { key: file.path },
+            button(file.path, { disabled: busy, onClick: () => form.getArtifact(params.key, file.path) }))))),
+      };
       if (action === 'importPrd') return {
         title: data.current ? '导入 / 更新 PRD' : '导入 PRD', subtitle: data.path,
         label: data.ready ? '准备导入会话' : null, disabled: !form.files.length && !form.intake.trim(),
@@ -466,11 +503,12 @@ window.__ModuleLoader__.load({
           data.ready ? h('p', null, '依赖、设计与写入范围已通过预检。请在开发会话发送草稿。') : issueList(data.problems)),
       };
       if (action === 'review') {
-        const canClose = data.ready && data.task.status === 'REVIEW' && data.taskEdit;
+        const canClose = data.ready && !data.delivery;
         const round = data.round;
-        const heading = data.task.status === 'DONE' ? '已结项，验收证据有效。' : '验收通过，等待负责人确认结项。';
+        const heading = data.delivery ? '交付清单已归档。' : '验收通过，等待负责人确认结项。';
         return { title: '验收检查', subtitle: `${data.task.id} · ${data.task.title}`,
-          label: canClose ? '确认结项' : !data.ready && data.canReview ? '打开独立审核会话' : null,
+          label: canClose ? '确认结项并归档' : !data.ready && data.canReview ? '打开独立审核会话' : null,
+          disabled: canClose && !form.actor.trim(),
           content: h(Fragment, null,
             h('p', { role: 'status' }, data.ready ? heading : !round && data.canReview ? '等待独立审核' : '验收待处理'),
             h('dl', { className: 'ys-fields' },
@@ -486,23 +524,24 @@ window.__ModuleLoader__.load({
                 round.release && h(Fragment, null, h('dt', null, '发布交接'), h('dd', null, round.release)))),
             issueList(data.problems),
             canClose && h('div', { className: 'ys-change' },
-              h('p', null, data.paths.tasks),
-              h('div', { className: 'ys-line-diff' },
-                h('code', null, `− ${data.taskEdit.before}`), h('code', null, `+ ${data.taskEdit.after}`)),
-              h('p', { className: 'ys-muted' }, '确认后，在会话发送结项草稿以复检并应用变更。'))) };
+              h(ActorField, { ...form, busy, label: '结项负责人' }),
+              data.taskEdit && h('div', { className: 'ys-line-diff' },
+                h('code', null, data.taskEdit.before), h('code', null, data.taskEdit.after)))) };
+
       }
       return { title: '任务差分', label: data.suggestions.length ? '打开差分处理会话' : null,
         disabled: !selected.length, content: h(DiffPreview, { data, selected, setSelected }) };
     }
 
-    function Preview({ panel, close, apply, resume, refresh, viewVersion, selected, setSelected, busy, error, prompt }) {
+    function Preview({ panel, close, apply, resume, refresh, viewVersion, selected, setSelected, busy, error, prompt, confirm, getArtifact, saveManifest, showManifest }) {
       const dialog = useRef(null);
       const [copyStatus, setCopyStatus] = useState('');
       const [files, setFiles] = useState([]);
       const [intake, setIntake] = useState('');
       const [mode, setMode] = useState('supplement');
       const [rules, setRules] = useState('');
-      const form = { files, setFiles, intake, setIntake, mode, setMode, rules, setRules };
+      const [actor, setActor] = useState('');
+      const form = { files, setFiles, intake, setIntake, mode, setMode, rules, setRules, actor, setActor, confirm, getArtifact, saveManifest, showManifest };
       const { title, subtitle, label, content, disabled } = previewContent(panel, selected, setSelected, form, viewVersion, busy);
       useEffect(() => {
         const node = dialog.current;
@@ -532,7 +571,7 @@ window.__ModuleLoader__.load({
         (label || resume || refresh || error) && h('footer', { className: 'ys-drawer-footer' },
           error && h('p', { className: 'ys-error', role: 'alert' }, error),
           label && primary(busy ? '正在准备会话…' : label, { disabled: busy || disabled,
-          onClick: () => apply({ files, intake, mode: panel.data.current ? mode : undefined, rules }) }),
+          onClick: () => apply({ files, intake, mode: panel.data.current ? mode : undefined, rules, actor }) }),
           resume && button(panel.action === 'review' ? '返回审核会话' : '继续上次对话', { disabled: busy, onClick: resume }),
           refresh && button('刷新验收', { disabled: busy, onClick: refresh }),
           panel.action === 'diff' && h('span', { className: 'ys-muted' }, `已选 ${selected.length} 项`))));
@@ -567,42 +606,51 @@ window.__ModuleLoader__.load({
       }, form) : form;
     }
 
-    function Intake({ busy, start }) {
-      const [mode, setMode] = useState('quick');
+    function Intake({ busy, start, baseline, hasPrd, hasDesign, request }) {
+      const [mode, setMode] = useState('prd');
       const [intake, setIntake] = useState('');
-      const [files, setFiles] = useState([]);
       const isPrd = mode === 'prd';
-      const description = isPrd ? '上传 PRD 后，按技术设计、任务拆分、实施和验证推进。遇到关键缺口时会在对话里请你确认。'
-        : '适合单个小需求。填写目标和验收条件即可开始，完成后在这里查看成果。';
-      const valid = intake.trim() || isPrd && files.length;
+      const pendingDesign = baseline?.approval && baseline.riskMissing?.length > 0;
+      const ready = baseline?.approval && !pendingDesign &&
+        baseline.requirements.every(row => row.state === 'confirmed' || row.state === 'retired');
+      const valid = isPrd ? ready : intake.trim();
       return h('form', { className: 'ys-card ys-intake', 'aria-labelledby': 'ys-intake-title',
         onSubmit: event => {
           event.preventDefault();
-          if (valid && !busy && (!isPrd || files.length <= 10)) start(mode, intake.trim(), isPrd ? files : []);
+          if (valid && !busy) start(mode, isPrd ? '' : intake.trim(), isPrd ? baseline : null);
         } },
         h('h2', { id: 'ys-intake-title' }, '启动交付'),
         h('div', { className: 'ys-mode-picker', role: 'group', 'aria-label': '交付方式' },
           Object.entries(runModes).map(([value, label]) => button(label, { key: value, disabled: busy,
             'aria-pressed': mode === value, onClick: () => setMode(value) }))),
-        h('p', { className: 'ys-muted' }, description),
-        isPrd && h('label', { className: 'ys-intake-field' }, h('strong', null, 'PRD 文件'),
-          h('input', { type: 'file', multiple: true, disabled: busy, onChange: event => setFiles(Array.from(event.target.files)) }),
-          files.length > 0 && h('span', { className: 'ys-muted' }, files.map(file => file.name).join('、'))),
-        h('label', { className: 'ys-intake-field' }, h('strong', null, isPrd ? '需求或补充说明' : '要实现什么'),
-          h('textarea', { rows: 3, maxLength: 8000, value: intake, disabled: busy,
-            placeholder: isPrd ? '可粘贴 PRD，或补充附件中的验收条件' : '描述目标、期望结果和验收条件',
-            onChange: event => setIntake(event.target.value) })),
+        isPrd ? h(Fragment, null,
+          h('p', { className: 'ys-muted' }, ready
+            ? '本次交付使用已确认的 PRD ' + baseline.version + '，共 ' + baseline.requirements.filter(row => row.state === 'confirmed').length + ' 条需求。'
+            : pendingDesign ? '先确认这些需求的技术设计：' + baseline.riskMissing.join('、')
+              : '导入完整需求资料，整理并确认 PRD，即可一键交付或按阶段交接。'),
+          h('div', { className: 'ys-intake-actions' },
+            button(ready ? '查看已确认 PRD' : hasPrd ? '审阅 PRD' : '导入需求资料', { disabled: busy, onClick: () =>
+              hasPrd ? request('document', { kind: 'prd' }) : request('importPrd', {}) }),
+            pendingDesign && button(hasDesign ? '查看架构设计' : '讨论技术设计', { disabled: busy, onClick: () =>
+              hasDesign ? request('document', { kind: 'design' }) : request('design', {}) }),
+            hasPrd && !ready && button('更新需求资料', { disabled: busy, onClick: () => request('importPrd', {}) })))
+          : h('label', { className: 'ys-intake-field' }, h('strong', null, '要实现什么'),
+            h('textarea', { rows: 3, maxLength: 8000, value: intake, disabled: busy,
+              placeholder: '描述小改动的目标、期望结果和验收条件', onChange: event => setIntake(event.target.value) })),
         h('div', { className: 'ys-intake-actions' },
-          h('button', { type: 'submit', className: 'ys-primary', disabled: busy || !valid || isPrd && files.length > 10 },
-            busy ? '正在处理…' : isPrd ? '开始一键交付' : '开始实现'),
-          isPrd && files.length > 10 && h('span', { className: 'ys-error', role: 'alert' }, '最多选择 10 个文件。')));
+          h('button', { type: 'submit', className: 'ys-primary', disabled: busy || !valid },
+            busy ? '正在处理…' : isPrd ? '按此 PRD 一键交付' : '开始实现')));
     }
 
-    function RunCard({ run, busy, embedded, open, control, download }) {
+    function RunCard({ run, busy, embedded, open, control, download, approve, showManifest }) {
+      const [actor, setActor] = useState('');
+      const [accepted, setAccepted] = useState(false);
       const state = runStates[run.status] ?? run.status;
-      const canResume = ['waiting', 'paused'].includes(run.status);
+      const awaiting = run.status === 'review' && run.proposal;
+      useEffect(() => setAccepted(false), [awaiting?.candidate.digest]);
+      const canResume = ['waiting', 'paused', 'review'].includes(run.status);
       const canPause = ['dispatching', 'running', 'blocked'].includes(run.status);
-      const canStop = ['waiting', 'paused', 'blocked'].includes(run.status);
+      const canStop = ['waiting', 'paused', 'blocked', 'review'].includes(run.status);
       const finished = run.tasks.filter(task => task.status === 'DONE').length;
       return h('section', { className: 'ys-card ys-run', 'aria-label': run.title },
         h('div', { className: 'ys-run-heading' },
@@ -612,21 +660,36 @@ window.__ModuleLoader__.load({
         h('ol', { className: 'ys-run-stages', 'aria-label': '执行阶段' }, [...run.stages, 'delivery'].map(stage =>
           h('li', { key: stage, 'aria-current': stage === (run.status === 'done' ? 'delivery' : run.stage) ? 'step' : undefined },
             stage === 'delivery' ? '交付' : runStages[stage]))),
+        run.baseline && h('p', { className: 'ys-muted' }, 'PRD ' + run.baseline.version + ' · ' + run.baseline.path),
         run.reason && h('p', { className: 'ys-run-copy' }, run.reason),
         run.status === 'blocked' && h('p', { className: 'ys-muted' }, '在执行对话中补充信息或说明如何处理。'),
         run.design && h('details', null, h('summary', null, '技术设计'), h('p', { className: 'ys-run-copy' }, run.design)),
         run.tasks.length > 0 && h('details', { open: true },
           h('summary', null, `任务进度 · ${finished}/${run.tasks.length} 已完成`),
           h('ul', { className: 'ys-run-tasks' }, run.tasks.map(task => h('li', { key: task.id },
-            h('div', null, h('strong', null, task.title), h('p', { className: 'ys-muted' }, task.acceptance)), taskStatus(task))))),
+            h('div', null, h('strong', null, task.title), h('p', { className: 'ys-muted' }, task.acceptance),
+              task.reqs?.length && h('small', null, task.reqs.join(' · '))), taskStatus(task))))),
+        awaiting && h('section', { key: awaiting.candidate.digest, className: 'ys-approval', 'aria-label': '验收候选' },
+          h('h3', null, '候选等待验收'),
+          h('p', { className: 'ys-run-copy' }, awaiting.summary),
+          awaiting.commands?.length ? h('ul', null, awaiting.commands.map(row =>
+            h('li', { key: row.callId }, row.command + ' · 退出码 ' + row.exitCode)))
+            : h('p', { className: 'ys-run-copy' }, '人工验收 · ' + awaiting.evidence),
+          h('p', { className: 'ys-muted' }, '候选 ' + awaiting.candidate.digest.slice(0, 12)),
+          h(ActorField, { actor, setActor, busy, label: '验收负责人' }),
+          h('label', { className: 'ys-check' }, h('input', { type: 'checkbox', checked: accepted, disabled: busy,
+            onChange: event => setAccepted(event.target.checked) }), '我已核对验证证据和交付范围，未关闭的 P0/P1 为 0'),
+          primary('确认验收并交付', { disabled: busy || !actor.trim() || !accepted, onClick: () =>
+            approve(run, actor.trim()) })),
         run.result && h('div', { className: 'ys-result' },
           h('h3', null, '交付成果'), h('p', { className: 'ys-run-copy' }, run.result.summary),
+          run.result.manifest && button('查看交付清单', { disabled: busy, onClick: () => showManifest(run.result.manifest) }),
           h('details', null, h('summary', null, '验证证据'), h('p', { className: 'ys-run-copy' }, run.result.evidence)),
           run.result.files.length > 0 && h('ul', { className: 'ys-run-files' }, run.result.files.map(file => h('li', { key: file.path },
             button(file.path, { disabled: busy, title: `下载 ${file.path}`, onClick: () => download(run.id, file.path) }))))),
         h('div', { className: 'ys-intake-actions' },
           !embedded && button(run.status === 'done' ? '查看交付对话' : '查看执行对话', { disabled: busy, onClick: () => open(run) }),
-          canResume && primary('继续执行', { disabled: busy, onClick: () => control(run, 'resume') }),
+          canResume && primary(awaiting ? '重新验证' : '继续执行', { disabled: busy, onClick: () => control(run, 'resume') }),
           canPause && button('暂停', { disabled: busy, onClick: () => control(run, 'pause') }),
           canStop && button('结束运行', { disabled: busy, onClick: () => control(run, 'stop') })));
     }
@@ -712,7 +775,7 @@ window.__ModuleLoader__.load({
       }, [workspace]);
 
       const delivery = report?.delivery;
-      const tasks = report?.tasks.filter(row => !filter || row.status === filter) ?? [];
+      const tasks = report?.tasks.filter(row => !filter || taskState(row) === filter) ?? [];
       const preferred = task || delivery?.task;
       const focused = tasks.find(row => row.id === preferred) ?? tasks[0];
       useEffect(() => setOwner(focused?.owner ?? ''), [focused?.id, focused?.owner]);
@@ -760,6 +823,13 @@ window.__ModuleLoader__.load({
           reference.release();
           return;
         }
+        try {
+          await api({ action: 'saveHandoff', workspace }, signal, { key: sessionKey, sessionId: reference.sessionId });
+          signal.throwIfAborted();
+        } catch (failure) {
+          reference.release();
+          throw failure;
+        }
         stageSessions.set(sessionKey, reference.sessionId);
         setChat({ reference, action });
       }
@@ -784,26 +854,22 @@ window.__ModuleLoader__.load({
         setRuns(rows => [run, ...(rows ?? []).filter(row => row.id !== run.id)]);
       }
 
-      function startRun(mode, intake, files) {
+      function startRun(mode, intake, baseline) {
         changeRun(async signal => {
           const conversation = ctx.get('conversation');
           if (!conversation?.sendSession) throw new Error('当前 Harness 组合缺少会话发送组件。');
           const reference = await openStageConversation(ctx, workspace, {}, signal);
-          let drafts = [];
           let registered;
           let shown = false;
           let sent = false;
           try {
-            drafts = conversation.createDrafts(reference.sessionId, files, true);
-            const attachments = drafts.map(item => item.id);
-            await waitForUploads(conversation, attachments, signal);
-            const title = (files[0]?.name || intake.trim().split(/\r?\n/)[0]).slice(0, 120);
+            const title = baseline ? 'PRD ' + baseline.version : intake.trim().split(/\r?\n/)[0].slice(0, 120);
             const result = await api({ action: 'runStart', workspace }, signal, {
-              mode, title, intake, sessionId: reference.sessionId, files: files.map(file => file.name),
+              mode, title, intake, sessionId: reference.sessionId, baselineKey: baseline?.key,
             });
             registered = result.run;
             updateRun(registered);
-            const submission = await conversation.sendSession(reference.binding.session, result.prompt, attachments, 'queue', signal);
+            const submission = await conversation.sendSession(reference.binding.session, result.prompt, [], 'queue', signal);
             if (submission.kind !== 'success') throw new Error('执行消息未能发送，请重试。');
             sent = true;
             signal.throwIfAborted();
@@ -819,9 +885,17 @@ window.__ModuleLoader__.load({
             }
             throw failure;
           } finally {
-            if (!sent && drafts.length) conversation.releaseDraftAttachments(drafts);
             if (!shown) reference.release();
           }
+        });
+      }
+
+      function acceptRun(run, actor) {
+        changeRun(async signal => {
+          const result = await api({ action: 'runApprove', workspace }, signal, {
+            id: run.id, actor, candidate: run.proposal.candidate.digest, verdict: 'PASS', openIssues: 0,
+          });
+          updateRun(result.run);
         });
       }
 
@@ -883,7 +957,36 @@ window.__ModuleLoader__.load({
         });
       }
 
-      async function request(action, params, { apply = false, resume, files = [], intake = '', mode, rules = '', refreshBoard = false } = {}) {
+      function saveFile(blob, name) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function getDeliveredFile(key, file) {
+        changeRun(async signal => {
+          const query = new URLSearchParams({ action: 'delivery', workspace, key, file });
+          const response = await fetch('/yansu/api?' + query, { signal, credentials: 'same-origin' });
+          if (!response.ok) throw new Error('无法读取交付文件。');
+          saveFile(await response.blob(), file.split('/').at(-1));
+        });
+      }
+
+      function saveManifest(manifest) {
+        saveFile(new Blob([JSON.stringify(manifest, null, 2) + '\n'], { type: 'application/json' }), 'delivery.json');
+      }
+
+      function confirmProjectApproval(input) {
+        changeRun(async signal => {
+          await api({ action: 'confirmApproval', workspace }, signal, input);
+          await request('document', { kind: input.kind }, { refreshBoard: true });
+        });
+      }
+
+      async function request(action, params, { apply = false, resume, files = [], intake = '', mode, rules = '', actor = '', refreshBoard = false } = {}) {
         active.current?.abort();
         const ctrl = new AbortController();
         active.current = ctrl;
@@ -903,11 +1006,23 @@ window.__ModuleLoader__.load({
             ]);
             if (ctrl.signal.aborted) return;
             if (updatedReport) setReport(updatedReport);
+            const stage = !['document', 'delivery', 'deliveryHistory'].includes(action);
+            const key = stage ? stageSessionKey(workspace, action, data) : null;
+            const handoff = key && (stageSessions.get(key) ??
+              (await api({ action: 'handoff', workspace, key }, ctrl.signal)).sessionId);
+            if (ctrl.signal.aborted) return;
             setChecked([]);
-            setPreview({ action, params, data });
+            setPreview({ action, params, data, handoff });
             return;
           }
           const data = preview.data;
+          if (action === 'review' && data.ready && !data.delivery) {
+            const { delivery } = await api({ action: 'sealTask', workspace }, ctrl.signal, {
+              taskId: data.task.id, actor, expected: data.token, expectedReview: data.reviewToken,
+            });
+            await request('delivery', { key: delivery.key }, { refreshBoard: true });
+            return;
+          }
           const result = await api({ ...query, draft: '1', expected: data.token, expectedReview: data.reviewToken,
             ref: data.baseline ?? params.ref, selected: checked.join(','), mode }, ctrl.signal);
           if (ctrl.signal.aborted) return;
@@ -990,7 +1105,8 @@ window.__ModuleLoader__.load({
         node?.scrollIntoView({ block: 'nearest' });
       }
 
-      const runCardProps = { busy, open: openRun, control: controlRun, download: downloadArtifact };
+      const runCardProps = { busy, open: openRun, control: controlRun, download: downloadArtifact, approve: acceptRun,
+        showManifest: key => { setChat(null); request('delivery', { key }); } };
       if (chat) return h('section', { className: 'ys-stage-chat' + (chat.runId ? ' ys-run-chat' : ''), 'aria-labelledby': 'ys-stage-chat-title' },
         h('header', { className: 'ys-stage-chat-header' },
           button(chat.action === 'review' ? '返回验收面板' : '返回工作台', { disabled: busy, onClick: () => {
@@ -1014,7 +1130,7 @@ window.__ModuleLoader__.load({
       });
       const currentVersion = report?.prdVersions?.find(row => row.current)?.version;
       const docShelf = report && h(DocumentShelf, { key: 'docs', report, currentVersion, request, busy });
-      const previousChat = preview && stageSessions.get(stageSessionKey(workspace, preview.action, preview.data));
+      const previousChat = preview?.handoff;
       const currentRun = runs?.find(run => !['done', 'stopped'].includes(run.status));
       const latestResult = currentRun ? null : runs?.find(run => run.status === 'done');
       const recentRuns = (runs ?? []).filter(run => run.id !== currentRun?.id && run.id !== latestResult?.id);
@@ -1032,9 +1148,10 @@ window.__ModuleLoader__.load({
               value: workspace, onChange: selectWorkspace, disabled: busy || addingWorkspace,
             }, catalog.map(row => h('option', { key: row.id, value: row.id }, row.title)),
             h('option', { value: addWorkspaceOption }, '添加工作区…'))),
-            canStartDelivery && deliveryStarted && button(intakeOpen ? '收起快速交付' : '快速交付', {
+            canStartDelivery && deliveryStarted && button(intakeOpen ? '收起启动交付' : '启动交付', {
               disabled: busy, 'aria-expanded': showIntake, 'aria-controls': 'ys-delivery-intake', onClick: () => setIntakeOpen(open => !open),
             }),
+            workspace && button('交付归档', { disabled: busy, onClick: () => request('deliveryHistory', {}) }),
             hasWorkspaces && button('刷新', { disabled: busy, onClick: () => setSnapshot(value => value + 1) }))),
         (workspaceFormOpen || catalog?.length === 0) && h(WorkspaceForm, {
           modal: hasWorkspaces, path: workspacePath, setPath: setWorkspacePath, busy, adding: addingWorkspace,
@@ -1046,7 +1163,8 @@ window.__ModuleLoader__.load({
         busy && !report && h('p', { className: 'ys-notice', role: 'status' }, '正在读取交付进度…'),
         workspace && h(Fragment, null,
           report && runs && h('div', { id: 'ys-delivery-intake', key: workspace, hidden: !showIntake },
-            h(Intake, { busy: busy || !canStartDelivery, start: startRun })),
+            h(Intake, { busy: busy || !canStartDelivery, start: startRun, baseline: report.approvals.baseline,
+              hasPrd: report.documents.prd.found, hasDesign: report.documents.design.found, request })),
           currentRun && h(RunCard, { ...runCardProps, run: currentRun }),
           latestResult && h(RunCard, { ...runCardProps, run: latestResult }),
           recentRuns.length > 0 && h('details', { className: 'ys-card ys-run-history' }, h('summary', null, '交付记录'),
@@ -1057,7 +1175,8 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ys-board' }, report.tasks.length ? [taskBoard, docShelf] : [docShelf, taskBoard]),
           report.git.available && h(DiffControls, { diffRef, git: report.git, baseline, setBaseline, busy, request })),
         preview && h(Preview, { key: preview.action, panel: preview, close: closePreview, selected: checked, setSelected: setChecked, busy, error, prompt,
-          viewVersion: version => request('document', { kind: 'prd', version }),
+          viewVersion: version => request('document', { kind: 'prd', version }), confirm: confirmProjectApproval,
+          getArtifact: getDeliveredFile, saveManifest, showManifest: key => request('delivery', { key }),
           refresh: preview.action === 'review' ? () => request('review', preview.params, { refreshBoard: true }) : undefined,
           resume: previousChat ? () => request(preview.action, preview.params, { resume: previousChat }) : undefined,
           apply: form => request(preview.action, preview.params, { ...form, apply: true }) })));
