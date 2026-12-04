@@ -1,18 +1,65 @@
 {
   "name": "dsh-yansu",
-  "version": "0.2.0",
-  "description": "研序 · 轻量研发交付。在工作区内快速实现、按 PRD 一键交付或逐步验收。",
+  "version": "0.3.0",
+  "description": "研序 · DeepSeek Harness 的研发交付插件。从确认的 PRD 到可追溯的验收和成果归档。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/farmertzc-star/dsh-yansu.git"
+  },
   "license": "MIT",
   "type": "module",
-  "engines": { "dsh": "0.2.2-rc.5", "node": ">=20" },
-  "exports": { ".": "./index.js", "./client": "./client.js", "./package.json": "./package.json" },
-  "files": ["index.js", "client.js", "cordis.patch.yml", "lib", "README.md", "LICENSE"],
-  "keywords": ["deepseek-harness", "dsh-plugin", "software-delivery"],
-  "scripts": { "test": "node --test" },
-  "peerDependencies": { "@deepseek-ai/dsh-tools": "0.2.2-rc.5" },
-  "peerDependenciesMeta": { "@deepseek-ai/dsh-tools": { "optional": true } },
+  "engines": {
+    "dsh": "0.2.2-rc.5",
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "lib",
+    "docs/images/workflow",
+    "README.md",
+    "LICENSE",
+    "examples/order-export"
+  ],
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "software-delivery"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "check:release": "node scripts/check-release.mjs",
+    "prepublishOnly": "npm test && npm run check:release"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    }
+  },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-client-ui-conversation"] }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
   }
 }

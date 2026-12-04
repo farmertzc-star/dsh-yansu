@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, symlink, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { checkReview, openProject, overview, preparation, prepareReviewRecord, startTask, taskDiff } from '../lib/flow.js';
+import { checkReview, openProject, overview, preparation, prepareReviewRecord, sealTask, startTask, taskDiff } from '../lib/flow.js';
+import { confirmApproval } from '../lib/approvals.js';
+import { readReceipt, readSavedArtifact } from '../lib/delivery.js';
 import { documentPreview, draft, initialization, prdImport } from '../lib/handoff.js';
 import { readEntries, stateEdit } from '../lib/markdown.js';
 
@@ -27,9 +29,23 @@ async function fixture(t, tasks = makeTask('TASK-001'), documents = 'docs') {
   await writeFile(join(root, documents, 'DESIGN.md'), design);
   await writeFile(join(root, documents, 'TASKS.md'), '# 任务清单\n\n' + tasks);
   git(root, 'init', '-q');
+  await writeFile(join(root, '.gitignore'), '.yansu/\n');
   git(root, 'add', '.');
   git(root, 'commit', '-qm', 'Baseline');
-  return root;
+  await approve(root);
+  return realpath(root);
+}
+
+async function approve(root, designIds = ['DES-001']) {
+  let project = await openProject(root);
+  const actor = '项目负责人';
+  const baseline = project.approvals.baseline;
+  if (!baseline.approval) await confirmApproval(project, { kind: 'prd', key: baseline.key, actor });
+  project = await openProject(root);
+  for (const designId of designIds) {
+    await confirmApproval(project, { kind: 'design', key: project.approvals.designs.get(designId).key, designId, actor });
+  }
+  return openProject(root);
 }
 
 test('discovers existing explicit document paths and preserves sources on initialization', async t => {
@@ -82,13 +98,16 @@ test('versions one active PRD and keeps archives out of requirement and task cal
   const after = await openProject(root);
   const report = overview(after);
   assert.equal(report.documents.prd.entries, 1);
-  assert.equal(report.next, 'TASK-001');
+  assert.equal(report.next, null);
+  assert.equal(after.approvals.baseline.approval, null);
+  assert.ok(startTask(after, { taskId: 'TASK-001' }).problems.some(problem => /PRD 基线/.test(problem)));
   assert.deepEqual(report.prdVersions, [{ version: 'v2', current: true }, { version: 'v1', current: undefined }]);
   assert.equal((await documentPreview(after, 'prd', 'v1')).text, prd);
   assert.match((await documentPreview(after, 'prd')).text, /订单明细导出/);
   await assert.rejects(documentPreview(after, 'prd', '../AGENTS.md'), /找不到此 PRD 版本/);
   assert.equal(prdImport(after).update.version, 'v3');
-  const redesign = preparation(after, 'design', { revise: true });
+  await confirmApproval(after, { kind: 'prd', key: after.approvals.baseline.key, actor: '项目负责人' });
+  const redesign = preparation(await openProject(root), 'design', { revise: true });
   assert.deepEqual(redesign.items.map(row => row.id), ['REQ-001']);
   assert.match(draft('design', redesign, { revise: true }), /revise=true/);
   assert.match(draft('rules', after, {}), /保留其余条款、PRD、DESIGN、TASKS 和 Reviews/);
@@ -130,13 +149,13 @@ test('supports Markdown tables and task state replacements without touching othe
 
 test('plans first tasks from approved designs even when HEAD has no changes', async t => {
   const root = await fixture(t, '');
-  await writeFile(join(root, 'docs/PRD.md'), prd + '\n## REQ-002 导出权限\n- 状态：待确认\n\n## REQ-003 导出模板\n');
+  await writeFile(join(root, 'docs/PRD.md'), prd + '\n## REQ-002 导出权限\n- 状态：待确认\n\n## REQ-003 导出模板\n- 验收标准：保留 CSV 表头。\n');
   await writeFile(join(root, 'docs/DESIGN.md'), design + '\n## DES-003 模板服务\n- 需求：REQ-003\n- 状态：DRAFT\n');
   git(root, 'rm', 'docs/TASKS.md');
   git(root, 'add', '.');
   git(root, 'commit', '-qm', 'Approved requirements and design');
 
-  const project = await openProject(root);
+  const project = await approve(root);
   assert.equal(overview(project).documents.tasks.found, false);
   assert.deepEqual((await taskDiff(project, { ref: 'HEAD' })).suggestions, []);
   const plan = preparation(project, 'plan');
@@ -167,8 +186,8 @@ test('offers stage actions based on prerequisites and only completes planning wh
   assert.equal(intake.delivery.steps[1].actions[0].stage, 0);
   assert.equal(intake.delivery.steps[2].actions[0].stage, 1);
 
-  await writeFile(prdPath, prd + '\n## REQ-002 下载权限\n\n- 状态：APPROVED\n\n## REQ-003 模板格式\n\n- 状态：待确认\n');
-  const partial = overview(await openProject(root));
+  await writeFile(prdPath, prd + '\n## REQ-002 下载权限\n\n- 状态：APPROVED\n- 验收标准：未授权用户无法下载。\n\n## REQ-003 模板格式\n\n- 状态：待确认\n');
+  const partial = overview(await approve(root));
   const [requirementsStep, designStep, planStep, executionStep] = partial.delivery.steps;
   assert.equal(partial.delivery.recommended, 1);
   assert.equal(requirementsStep.actions[0].action, 'requirements');
@@ -180,7 +199,7 @@ test('offers stage actions based on prerequisites and only completes planning wh
   assert.equal(executionStep.done, false);
 
   await writeFile(designPath, design + '\n## DES-002 下载控制\n\n- 需求：REQ-002\n- 状态：APPROVED\n');
-  const ready = overview(await openProject(root));
+  const ready = overview(await approve(root, ['DES-001', 'DES-002']));
   assert.equal(ready.delivery.recommended, 2);
   assert.equal(ready.delivery.steps[2].actions[0].action, 'plan');
   assert.deepEqual(ready.delivery.steps[1].actions[0].params, { revise: '1' });
@@ -196,7 +215,8 @@ test('offers stage actions based on prerequisites and only completes planning wh
   const planned = overview(await openProject(root));
   assert.equal(planned.delivery.recommended, 3);
   assert.equal(planned.delivery.steps[2].done, true);
-  assert.equal(planned.delivery.steps[3].actions[0].task, 'TASK-002');
+  assert.equal(planned.delivery.steps[3].actions[0].task, 'TASK-001');
+  assert.equal(planned.counts.DONE, 0);
 });
 
 test('diff propagates requirements through design and downstream tasks and proposes stable follow-up IDs', async t => {
@@ -205,7 +225,7 @@ test('diff propagates requirements through design and downstream tasks and propo
   await writeFile(join(root, 'docs/PRD.md'), prd + '\n- 区间最多 31 天。\n');
   const first = await taskDiff(await openProject(root), { ref: 'HEAD' });
   assert.equal(first.changes.prd[0].id, 'REQ-001');
-  assert.deepEqual(first.suggestions.map(row => row.action), ['新增后续任务', '更新']);
+  assert.deepEqual(first.suggestions.slice(0, 2).map(row => row.action), ['新增后续任务', '阻塞']);
   const followUp = first.suggestions[0];
   assert.equal(followUp.newId, 'TASK-003');
   await writeFile(join(root, 'docs/TASKS.md'), initial + makeTask('TASK-003', {
@@ -247,7 +267,7 @@ test('reviews only a current candidate with independent recorded evidence', asyn
   assert.equal(passed.ready, true);
   assert.match(passed.taskEdit.after, /DONE/);
   assert.match(draft('review', passed, {}), /expectedReview=/);
-  assert.match(draft('review', passed, {}), /我已在验收面板核对独立审核身份及测试证据/);
+  assert.match(draft('review', passed, {}), /确认结项并归档/);
   await writeFile(join(root, 'src/order.js'), 'export const format = "tsv";');
   const stale = await checkReview(await openProject(root), { taskId: 'TASK-001' });
   assert.equal(stale.ready, false);
@@ -314,7 +334,7 @@ test('validates and reviews tasks in an ordinary folder', async t => {
   await writeFile(join(root, 'docs/DESIGN.md'), design);
   await writeFile(join(root, 'docs/TASKS.md'), makeTask('TASK-001', { file: 'src' }));
   await writeFile(join(root, 'src/order.js'), 'export const format = "csv";\n');
-  const project = await openProject(root);
+  const project = await approve(root);
   assert.equal(project.git.available, false);
   assert.equal(startTask(project, { taskId: 'TASK-001', owner: 'Dev' }).ready, true);
   await writeFile(join(root, 'docs/TASKS.md'), makeTask('TASK-001', { status: 'REVIEW', file: 'src' }));
@@ -324,4 +344,60 @@ test('validates and reviews tasks in an ordinary folder', async t => {
   assert.deepEqual(first.files, ['src/order.js']);
   await writeFile(join(root, 'src/order.js'), 'export const format = "tsv";\n');
   assert.notEqual((await checkReview(underReview, { taskId: 'TASK-001' })).candidate, first.candidate);
+});
+
+test('requires every linked requirement to have an approved design for that task', async t => {
+  const root = await fixture(t);
+  await writeFile(join(root, 'docs/PRD.md'), prd + '\n## REQ-002 权限\n\n- 验收标准：仅授权用户可下载。\n');
+  await writeFile(join(root, 'docs/DESIGN.md'), design + '\n## DES-002 权限\n\n- 需求：REQ-002\n- 状态：APPROVED\n');
+  await writeFile(join(root, 'docs/TASKS.md'), makeTask('TASK-001').replace('REQ-001', 'REQ-001、REQ-002'));
+  const project = await approve(root, ['DES-001', 'DES-002']);
+  assert.match(startTask(project, { taskId: 'TASK-001' }).problems.join(' '), /已确认设计 REQ-002/);
+  assert.equal(overview(project).delivery.steps[2].done, false);
+});
+
+test('does not count an unverified DONE and archives the reviewed worktree and artifacts', async t => {
+  const root = await fixture(t, makeTask('TASK-001', { status: 'DONE' }));
+  await writeFile(join(root, 'src/order.js'), 'export { limit } from "./limits.js";');
+  await writeFile(join(root, 'src/limits.js'), 'export const limit = 31;');
+  const initial = await openProject(root);
+  assert.equal(overview(initial).counts.DONE, 0);
+  const review = await checkReview(initial, { taskId: 'TASK-001' });
+  await writeFile(join(root, 'src/limits.js'), 'export const limit = 7;');
+  const project = await openProject(root);
+  const candidate = await checkReview(project, { taskId: 'TASK-001' });
+  assert.notEqual(candidate.candidate, review.candidate);
+  const input = { taskId: 'TASK-001', expected: candidate.token, expectedReview: candidate.reviewToken,
+    testResult: 'PASS', verdict: 'PASS', evidence: '断言区间最多 7 天。', openIssues: 0 };
+  const draft = await prepareReviewRecord(project, input, 'qa', undefined);
+  await writeFile(join(root, draft.path), draft.markdown);
+  const ready = await checkReview(await openProject(root), input);
+  const receipt = await sealTask(await openProject(root), { ...input, actor: '负责人', expectedReview: ready.reviewToken });
+  const sealed = await openProject(root);
+  assert.equal(overview(sealed).counts.DONE, 1);
+  assert.equal(overview(sealed).delivery.steps[3].done, true);
+  const manifest = await readReceipt(root, 'deliveries', receipt.key);
+  const limits = manifest.artifacts.find(row => row.path === 'src/limits.js');
+  await writeFile(join(root, 'src/limits.js'), 'export const limit = 2;');
+  assert.equal((await readSavedArtifact(root, limits)).toString(), 'export const limit = 7;');
+  assert.equal((await sealTask(await openProject(root), { ...input, actor: '负责人' })).key, receipt.key);
+});
+
+test('approves a draft design and invalidates its approval when the linked PRD is edited', async t => {
+  const root = await fixture(t);
+  const file = join(root, 'docs/DESIGN.md');
+  await writeFile(file, design.replace('APPROVED','DRAFT'));
+  const project = await openProject(root);
+  const draft = project.approvals.designs.get('DES-001');
+  assert.ok(draft.eligible);
+  assert.equal(draft.approval, null);
+  await confirmApproval(project, { kind: 'design', designId: draft.id, key: draft.key, actor: '技术负责人' });
+  assert.match(await readFile(file, 'utf8'), /状态：APPROVED/);
+  assert.equal(startTask(await openProject(root), { taskId: 'TASK-001' }).ready, true);
+  await writeFile(join(root, 'docs/PRD.md'), prd.replace('根据日期导出', '仅允许运营导出'));
+  const modified = await openProject(root);
+  await confirmApproval(modified, { kind: 'prd', key: modified.approvals.baseline.key, actor: '产品负责人' });
+  const after = await openProject(root);
+  assert.equal(after.approvals.designs.get(draft.id).approval, null);
+  assert.equal(startTask(after, { taskId: 'TASK-001' }).ready, false);
 });
