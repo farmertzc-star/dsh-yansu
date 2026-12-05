@@ -3,45 +3,11 @@ window.__ModuleLoader__.load({
   factory(require) {
     const { createElement: h, Fragment, useEffect, useRef, useState } = require('react');
     const states = { TODO: '待开始', IN_PROGRESS: '进行中', BLOCKED: '受阻', REVIEW: '待验收', DONE: '已完成' };
-    const documents = {
-      prd: { name: '产品需求', unit: '条需求', format: '## REQ-001 需求名称' },
-      design: { name: '技术设计', unit: '项设计', format: '## DES-001 技术契约' },
-      tasks: { name: '任务清单', unit: '项任务', format: '## TASK-001 任务名称' },
-      agents: { name: '协作规则' },
-    };
-    const preparations = {
-      requirements: {
-        title: '接入已确认需求', button: '开始整理需求',
-        summary: '从已确认的 PRD 中提取需求条目，保留原文、来源和验收口径。',
-      },
-      design: {
-        title: '准备架构设计', button: '开始设计对话',
-        summary: '结合仓库现状为下列需求提出设计方案，由负责人确认。',
-      },
-      plan: {
-        title: '编排任务', button: '开始编排对话',
-        summary: '按已确认设计为下列需求拆分任务，补全依赖、写入范围和验收标准。',
-      },
-    };
-    const chatTitles = { requirements: '需求整理', revisePrd: '需求变更', importPrd: 'PRD 导入', design: '技术设计',
-      plan: '任务编排', review: '任务验收', initialize: '初始化', start: '任务开发', diff: '任务差分', rules: '协作规则' };
     const runModes = { quick: '快速实现', prd: 'PRD 一键交付' };
     const runStages = { design: '技术设计', plan: '任务拆分', implement: '实施', verify: '验证', review: '验收' };
     const runStates = { dispatching: '正在启动', waiting: '等待继续', running: '执行中', blocked: '需要处理',
       review: '等待负责人验收', pausing: '正在暂停', paused: '已暂停', done: '已交付', stopped: '已结束' };
     const addWorkspaceOption = '__yansu_add_workspace__';
-    const prdModes = [
-      { value: 'supplement', label: '补充', description: '新增需求或补齐细节，保留现有规则。' },
-      { value: 'replace', label: '替换', description: '替换指定需求，保留其余条目。请注明 REQ ID 或需求名称。' },
-      { value: 'newVersion', label: '新版本', description: '以完整 PRD 建立下一版基线，确认后切换。' },
-    ];
-
-    function stageSessionKey(workspace, action, data) {
-      if (action === 'review') return JSON.stringify([workspace, action, data.task.id, data.candidate]);
-      if (action === 'start') return JSON.stringify([workspace, action, data.task.id]);
-      return workspace + ':' + action;
-    }
-
     const button = (label, options = {}) => h('button', { type: 'button', ...options }, label);
     const primary = (label, options) => button(label, { className: 'ys-primary', ...options });
 
@@ -76,52 +42,21 @@ window.__ModuleLoader__.load({
       return data;
     }
 
-    async function openStageConversation(ctx, workspace, { sessionId, prompt, files = [], whenDraftExists = 'append' }, signal) {
-      const conversation = ctx.get('conversation');
+    async function openStageConversation(ctx, workspace, { sessionId }, signal) {
       const sessions = ctx.get('sessions');
-      if (!sessions?.create || !sessions?.retain || !conversation?.input) {
-        throw new Error('当前 Harness 组合缺少会话组件。');
-      }
-      if (!sessionId) {
-        sessionId = await sessions.create({ workspaceId: workspace });
-      }
+      if (!sessions?.create || !sessions?.retain) throw new Error('当前 Harness 组合缺少会话组件。');
+      const id = sessionId ?? await sessions.create({ workspaceId: workspace });
       signal.throwIfAborted();
-      const reference = sessions.retain(sessionId, { source: 'yansu', signal });
+      const reference = sessions.retain(id, { source: 'yansu', signal });
       try {
         const binding = await reference.ready;
         signal.throwIfAborted();
         if (binding.session.getSnapshot().openState === 'error') throw new Error('无法打开会话，请重试。');
-        if (prompt && prepareConversationDraft(conversation, binding, prompt, files, whenDraftExists) === 'preserved') {
-          reference.release();
-          return openStageConversation(ctx, workspace, { prompt, files }, signal);
-        }
         return reference;
       } catch (error) {
         reference.release();
         throw error;
       }
-    }
-
-    function prepareConversationDraft(conversation, binding, prompt, files, whenDraftExists) {
-      const input = conversation.input.for(binding.ctx);
-      const drafts = files.length ? conversation.createDrafts(binding.sessionId, files, true) : [];
-      const ids = drafts.map(draft => draft.id);
-      let attached = false;
-      try {
-        attached = ids.length > 0 && input.addAttachments(ids);
-        if (ids.length && !attached) throw new Error('无法添加本次选择的附件。');
-        const status = conversation.input.requestDraftInitialization(binding, { prompt, whenDraftExists });
-        if (status === 'blocked') throw new Error('当前会话正在发送，请稍后重试。');
-        return status;
-      } catch (error) {
-        if (attached) for (const id of ids) input.removeAttachment(id);
-        if (drafts.length) conversation.releaseDraftAttachments(drafts);
-        throw error;
-      }
-    }
-
-    function issueList(issues) {
-      return issues?.length ? h('ul', { className: 'ys-issues' }, issues.map((issue, index) => h('li', { key: index }, issue))) : null;
     }
 
     function taskState(task) {
@@ -132,449 +67,6 @@ window.__ModuleLoader__.load({
       if (taskState(task) !== task.status) return h('span', { className: 'ys-status ys-REVIEW' }, '待确认结项');
       if (typeof task.id === 'number' && task.status === 'DONE') return h('span', { className: 'ys-status ys-REVIEW' }, '实现完成');
       return h('span', { className: 'ys-status ys-' + (task.status ?? 'unknown') }, states[task.status] ?? '状态待确认');
-    }
-
-    function PrdVersion({ version }) {
-      return h('span', { className: 'ys-prd-version' }, '当前 PRD ', h('strong', null, version));
-    }
-
-    function Overview({ report, currentVersion, delivery, selectedStage, setSelectedStage, busy, request, selectTask, openDiff, openTaskBoard }) {
-      const { steps, recommended } = delivery;
-      const selected = selectedStage ?? recommended;
-      const step = steps[selected];
-      function proceed(action) {
-        if (action.task) selectTask(action.task);
-        if (action.action) request(action.action, action.params ?? {});
-        if (action.stage !== undefined) setSelectedStage(action.stage);
-        if (action.diff) openDiff();
-        if (action.taskBoard) openTaskBoard();
-      }
-      return h('section', { className: 'ys-hero', 'aria-labelledby': 'ys-focus' },
-        h('div', { className: 'ys-hero-body' },
-          h('div', { className: 'ys-focus' },
-            h('div', { className: 'ys-focus-heading' }, h('h2', { id: 'ys-focus' }, step.name),
-              selected === 0 && currentVersion && h(PrdVersion, { version: currentVersion })),
-            h('p', { className: 'ys-focus-copy' }, step.text),
-            issueList(step.problems),
-            step.actions.length > 0 && h('div', { className: 'ys-actions' }, step.actions.map((action, index) =>
-              (index === 0 ? primary : button)(action.label, { key: action.label, disabled: busy, onClick: () => proceed(action) })))),
-          h('dl', { className: 'ys-git' },
-            h('dt', null, '工作区类型'),
-            h('dd', null, report.git.available ? 'Git 仓库' : '普通目录'),
-            report.git.available && h(Fragment, null,
-              h('dt', null, '当前提交'),
-              h('dd', null, h('code', null, report.git.head?.slice(0, 8) ?? '尚无提交')),
-              h('dt', null, '工作区状态'),
-              h('dd', null, report.git.dirty ? `${report.git.changeCount} 项变更` : '工作区干净')))),
-        h('ol', { className: 'ys-steps', 'aria-label': '交付流程' }, steps.map(({ name, summary, done }, index) => {
-          const suggested = index === recommended && !done;
-          return h('li', { key: name, className: done ? 'ys-step-done' : '' },
-            button(h(Fragment, null, h('span', { className: 'ys-step-dot', 'aria-hidden': true }, done ? '✓' : null),
-              h('span', null, h('strong', null, name), h('small', null, summary),
-                suggested && h('small', { className: 'ys-step-suggestion' }, '建议处理'))), {
-              className: 'ys-step', disabled: busy, 'aria-pressed': index === selected,
-              'aria-label': `${name} · ${summary}${done ? ' · 阶段已完成' : suggested ? ' · 建议处理' : ''}`,
-              onClick: () => setSelectedStage(index === recommended ? null : index),
-            }));
-        })));
-    }
-
-    function DocumentShelf({ report, currentVersion, request, busy }) {
-      const history = report.prdVersions ?? [];
-      const hasDesign = report.documents.design.entries > 0;
-      const actions = {
-        prd: [report.readiness.importPrd.ready && button(report.documents.prd.found ? '导入 / 更新' : '导入 PRD', {
-          key: 'import', disabled: busy, onClick: () => request('importPrd', {}),
-        }),
-          history.length > (currentVersion ? 1 : 0) && button('历史版本', {
-            key: 'history', disabled: busy, onClick: () => request('document', { kind: 'prd', version: currentVersion ?? history[0].version }),
-          })],
-        design: report.readiness.design.ready && button(hasDesign ? '复核设计' : '讨论设计', {
-          disabled: busy, onClick: () => request('design', hasDesign ? { revise: '1' } : {}),
-        }),
-        tasks: report.readiness.plan.ready && button('编排任务', { disabled: busy, onClick: () => request('plan', {}) }),
-        agents: button('自定义规则', { disabled: busy, onClick: () => request('rules', {}) }),
-      };
-      return h('section', { className: 'ys-card ys-docs', 'aria-labelledby': 'ys-docs' },
-        h('div', { className: 'ys-card-header' }, h('h2', { id: 'ys-docs' }, '工程文档')),
-        h('ul', { className: 'ys-doc-list' }, Object.entries(documents).map(([kind, { name, unit, format }]) => {
-          const doc = report.documents[kind];
-          const issues = report.issues.filter(issue => issue.kind === kind && !['missing', 'unindexed'].includes(issue.code));
-          const status = !doc.found ? doc.path ? '缺失' : '路径待确认'
-            : doc.entries === null ? '已读取' : doc.entries ? `${doc.entries} ${unit}` : '已读取 · 待整理';
-          const content = h(Fragment, null,
-            h('span', { className: 'ys-doc-name' }, name,
-              kind === 'prd' && currentVersion && h(PrdVersion, { version: currentVersion })),
-            h('code', { className: 'ys-doc-path' }, doc.path ?? '在 AGENTS.md 指定路径'),
-            h('span', { className: 'ys-doc-state', 'data-ready': doc.found && doc.entries !== 0 }, status));
-          return h('li', { key: kind },
-            h('div', { className: 'ys-doc-row' },
-              doc.found ? h('button', { className: 'ys-doc', type: 'button', disabled: busy,
-                onClick: () => request('document', { kind }) }, content) : h('div', { className: 'ys-doc' }, content),
-              h('div', { className: 'ys-doc-tools' }, actions[kind])),
-            doc.found && doc.entries === 0 && h('p', { className: 'ys-doc-hint' }, '条目格式 ', h('code', null, format)),
-            issueList(issues.map(issue => issue.message)));
-        })),
-        issueList(report.issues.filter(issue => issue.kind === 'reviews').map(issue => issue.message)),
-        h('div', { className: 'ys-doc-actions' },
-          report.documents.prd.found &&
-            button('整理现有 PRD', { disabled: busy, onClick: () => request('requirements', {}) }),
-          button('初始化工程文档', { disabled: busy, onClick: () => request('initialize', {}) })));
-    }
-
-    function TaskTable({ tasks, selected, select }) {
-      return h('ul', { className: 'ys-task-list', 'aria-label': '任务列表' }, tasks.map(task =>
-        h('li', { key: task.id }, h('button', {
-          type: 'button', className: 'ys-task', 'aria-pressed': selected === task.id, onClick: () => select(task.id),
-        }, h('span', { className: 'ys-task-id' }, h('code', null, task.id), task.priority && h('small', null, task.priority)),
-        h('strong', null, task.title), h('span', { className: 'ys-task-owner' }, task.owner || '未分派'), taskStatus(task)))));
-    }
-
-    function TaskDetail({ task, owner, setOwner, request, busy, detailRef }) {
-      if (!task) return null;
-      return h('section', { className: 'ys-task-detail', 'aria-label': '任务详情', tabIndex: -1, ref: detailRef },
-        h('header', { className: 'ys-row' }, h('code', null, task.id), taskStatus(task)),
-        h('h3', null, task.title),
-        h('dl', { className: 'ys-fields' },
-          h('dt', null, '需求与设计'), h('dd', null, [...task.reqs, ...task.designs].join(' · ') || '待补齐'),
-          h('dt', null, '前置任务'), h('dd', null, task.deps.join(' · ') || '无'),
-          h('dt', null, '写入范围'), h('dd', null, task.files.join('、') || '待补齐'),
-          h('dt', null, '验收标准'), h('dd', null, task.acceptance || '待补齐')),
-        issueList([...new Set([task.reason, ...task.problems.map(problem => problem.text)].filter(Boolean))]),
-        ['TODO', 'IN_PROGRESS'].includes(task.status) && h('form', { className: 'ys-task-actions', onSubmit: event => {
-          event.preventDefault();
-          request('start', { taskId: task.id, owner });
-        } }, h('label', { className: 'ys-field' }, h('span', null, '执行者'), h('input', {
-          value: owner, placeholder: '姓名或 Agent 标识', maxLength: 80, onChange: event => setOwner(event.target.value),
-        })), h('button', { type: 'submit', className: 'ys-primary', disabled: busy }, '检查执行条件')),
-        task.seal ? button('查看交付清单', { disabled: busy, onClick: () => request('delivery', { key: task.seal.key }) })
-          : ['REVIEW', 'DONE'].includes(task.status) && button('检查验收', { disabled: busy, onClick: () => request('review', { taskId: task.id }) }));
-    }
-
-    function Tasks({ report, filter, setFilter, tasks, focused, selectTask, owner, setOwner, request, busy, detailRef, boardRef }) {
-      const hasTasks = report.tasks.length > 0;
-      return h('section', { className: 'ys-card ys-tasks', 'aria-labelledby': 'ys-tasks', tabIndex: -1, ref: boardRef },
-        h('div', { className: 'ys-card-header' }, h('h2', { id: 'ys-tasks' }, '任务工作台'),
-          hasTasks && h('span', { className: 'ys-muted' }, `${report.tasks.length} 项 · ${report.counts.DONE} 已完成`)),
-        hasTasks ? h(Fragment, null,
-          h('div', { className: 'ys-filters', 'aria-label': '按任务状态筛选' },
-            [['', '全部'], ...Object.entries(states)].map(([key, label]) => button(
-              h(Fragment, null, label, h('span', null, key ? report.counts[key] : report.tasks.length)),
-              { key, 'aria-pressed': filter === key, onClick: () => setFilter(key) }))),
-          tasks.length ? h('div', { className: 'ys-task-layout', 'data-focused': Boolean(focused) },
-            h(TaskTable, { tasks, selected: focused?.id, select: selectTask }),
-            h(TaskDetail, { task: focused, owner, setOwner, request, busy, detailRef }))
-            : h('p', { className: 'ys-empty' }, `没有${states[filter]}的任务。`))
-          : h('div', { className: 'ys-empty' },
-            h('h3', null, report.documents.tasks.found ? '清单中还没有可识别的任务' : '尚未建立任务清单'),
-            h('p', null, report.documents.tasks.found
-              ? '检查任务是否使用了 TASK ID，或继续按已确认设计编排任务。'
-              : '需求和设计确认后，编排的任务会在这里显示。')));
-    }
-
-    function DiffControls({ diffRef, git, baseline, setBaseline, busy, request }) {
-      return h('details', { className: 'ys-card ys-diff-controls', ref: diffRef },
-        h('summary', null, '任务差分', h('span', { className: 'ys-muted' }, '需求或设计变更时使用')),
-        h('form', { className: 'ys-diff-form', onSubmit: event => { event.preventDefault(); request('diff', { ref: baseline.trim() }); } },
-          h('label', { className: 'ys-field' }, h('span', null, 'Git 基线'), h('input', {
-            value: baseline, maxLength: 160, placeholder: 'HEAD、提交、分支或标签', onChange: event => setBaseline(event.target.value),
-          })),
-          h('button', { type: 'submit', className: 'ys-primary', disabled: busy || !baseline.trim() || !git.head && baseline.trim() === 'HEAD' }, '生成任务差分'),
-          h('p', { className: 'ys-muted' }, git.head ? '将基线中的需求、设计与任务同当前工作区比较。' : '仓库尚无 HEAD 提交，请选择已有提交，或在设计确认后编排首批任务。')));
-    }
-
-    function DiffPreview({ data, selected, setSelected }) {
-      function toggle(index) {
-        setSelected(checked => checked.includes(index) ? checked.filter(value => value !== index) : [...checked, index]);
-      }
-      return h(Fragment, null,
-        h('p', { className: 'ys-muted' }, 'Git 基线 ', h('code', null, data.baseline)),
-        issueList(data.issues),
-        h('h3', null, '任务影响'),
-        data.suggestions.length ? h('ul', { className: 'ys-diffs' }, data.suggestions.map((diff, index) => h('li', { key: index },
-          h('label', null, h('input', { type: 'checkbox', checked: selected.includes(index), onChange: () => toggle(index) }),
-            h('span', null, h('strong', null, diff.action), ' ', diff.task?.id ?? diff.reasons[0],
-              diff.newId && ` → ${diff.newId}`,
-              h('small', null, diff.task?.title, diff.task?.title ? ' · ' : '', diff.reasons.join(' · ')))),
-          diff.edit && h('div', { className: 'ys-line-diff' }, h('code', null, `− ${diff.edit.before}`), h('code', null, `+ ${diff.edit.after}`)))))
-          : h('p', null, '比对结果没有需要调整的任务。'),
-        Object.entries(data.changes).flatMap(([kind, changes]) => changes.map(change => h('details', {
-          className: 'ys-change', key: `${kind}-${change.id}`,
-        }, h('summary', null, `${change.id} · ${change.type}`),
-        h('div', { className: 'ys-compare' },
-          h('div', null, h('small', null, `基线 · ${data.oldPaths[kind] ?? '—'} ${change.before?.line ?? ''}`), h('pre', null, change.before?.text || '—')),
-          h('div', null, h('small', null, `当前 · ${data.paths[kind] ?? '—'} ${change.after?.line ?? ''}`), h('pre', null, change.after?.text || '—')))))));
-    }
-
-    const sourceFileKey = file => JSON.stringify([file.name, file.size, file.lastModified]);
-
-    function PrdSourceFiles({ files, setFiles, busy }) {
-      const picker = useRef(null);
-      const dragDepth = useRef(0);
-      const [dragging, setDragging] = useState(false);
-      const [folderIgnored, setFolderIgnored] = useState(false);
-      function addFiles(newFiles) {
-        setFiles(current => {
-          const unique = new Map(current.map(file => [sourceFileKey(file), file]));
-          for (const file of newFiles) {
-            const key = sourceFileKey(file);
-            if (!unique.has(key)) unique.set(key, file);
-          }
-          return [...unique.values()];
-        });
-      }
-      function dragEnter(event) {
-        if (!event.dataTransfer.types.includes('Files')) return;
-        event.preventDefault();
-        dragDepth.current += 1;
-        setDragging(true);
-      }
-      function dragLeave() {
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (dragDepth.current === 0) setDragging(false);
-      }
-      function drop(event) {
-        const { files: dropped, items, types } = event.dataTransfer;
-        if (!dropped.length && !types.includes('Files')) return;
-        event.preventDefault();
-        event.stopPropagation();
-        dragDepth.current = 0;
-        setDragging(false);
-        if (busy) return;
-        const fileItems = Array.from(items).filter(item => item.kind === 'file');
-        const regularFiles = fileItems.filter(item => !item.webkitGetAsEntry?.()?.isDirectory);
-        const hasFolder = regularFiles.length !== fileItems.length;
-        setFolderIgnored(hasFolder);
-        addFiles(hasFolder ? regularFiles.map(item => item.getAsFile()).filter(Boolean) : Array.from(dropped));
-      }
-      return h('section', { className: 'ys-prd-sources', 'aria-labelledby': 'ys-prd-sources' },
-        h('h3', { id: 'ys-prd-sources' }, '需求文件'),
-        h('div', { className: 'ys-prd-drop', 'data-dragging': dragging && !busy,
-          onDragEnter: dragEnter, onDragLeave: dragLeave, onDrop: drop,
-          onDragOver: event => {
-            if (!event.dataTransfer.types.includes('Files')) return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
-          },
-        }, h('span', null, '拖动文件到此处'), button('选择文件', { disabled: busy, onClick: () => picker.current.click() }),
-        h('input', { ref: picker, type: 'file', multiple: true, hidden: true, disabled: busy,
-          onChange: event => {
-            if (event.target.files.length) {
-              setFolderIgnored(false);
-              addFiles(Array.from(event.target.files));
-            }
-            event.target.value = '';
-          },
-        })),
-        h('p', { className: 'ys-muted', role: 'status' }, folderIgnored ? `目录已跳过。已选 ${files.length} 个文件。`
-          : files.length ? `已选 ${files.length} 个文件` : '支持一次选择或拖入多个文件。'),
-        files.length > 0 && h('ul', { className: 'ys-source-files' }, files.map(file => h('li', { key: sourceFileKey(file) },
-          h('span', null, file.name), button('移除', { disabled: busy, 'aria-label': `移除 ${file.name}`,
-            onClick: () => setFiles(current => current.filter(item => item !== file)),
-          })))));
-    }
-
-    function PrdImportForm({ data, form, busy }) {
-      return h('div', { className: 'ys-prd-import' },
-        h('div', { className: 'ys-prd-version-summary' },
-          data.current ? h(PrdVersion, { version: data.current }) : h('strong', null, '尚无当前 PRD'),
-          data.ready && h('p', { className: 'ys-muted' }, data.current
-            ? `确认变更后归档 ${data.current}，生效版本为 ${data.update.version}。`
-            : `确认后建立 ${data.update.version}。`)),
-        data.ready ? h(Fragment, null,
-          data.current && h('fieldset', { className: 'ys-prd-modes' }, h('legend', null, '更新方式'),
-            h('div', { className: 'ys-prd-mode-options' }, prdModes.map(({ value, label, description }) =>
-              h('label', { className: 'ys-prd-mode', key: value, 'data-selected': form.mode === value },
-                h('input', { type: 'radio', name: 'ys-prd-mode', value, checked: form.mode === value, disabled: busy,
-                  'aria-labelledby': `ys-prd-mode-${value}`, 'aria-describedby': `ys-prd-mode-${value}-help`,
-                  onChange: () => form.setMode(value),
-                }), h('span', null, h('strong', { id: `ys-prd-mode-${value}` }, label),
-                  h('small', { id: `ys-prd-mode-${value}-help` }, description)))))),
-          h(PrdSourceFiles, { files: form.files, setFiles: form.setFiles, busy }),
-          h('label', { className: 'ys-prd-intake' }, h('span', null, '粘贴需求说明'),
-            h('textarea', { value: form.intake, rows: 4, disabled: busy, onChange: event => form.setIntake(event.target.value) })),
-          h('p', { className: 'ys-muted' }, '在会话中发送草稿，审阅变更补丁后再确认应用。')) : issueList(data.problems));
-    }
-
-    function ActorField({ actor, setActor, busy, label = '确认人' }) {
-      return h('label', { className: 'ys-field ys-actor' }, h('span', null, label),
-        h('input', { value: actor, maxLength: 80, placeholder: '姓名或团队身份', disabled: busy,
-          onChange: event => setActor(event.target.value) }));
-    }
-
-    function ApprovalDetails({ data, form, busy }) {
-      const baseline = data.baseline;
-      const designs = data.designs ?? [];
-      if (!baseline && !designs.length) return null;
-      const pending = designs.filter(row => row.eligible && !row.approval);
-      const confirmable = baseline && !baseline.approval && baseline.requirements.some(row => row.state === 'confirmed');
-      return h('section', { className: 'ys-approval', 'aria-label': '版本确认' },
-        baseline && h('div', null,
-          h('strong', null, baseline.approval ? 'PRD 已确认' : 'PRD 等待确认'),
-          h('p', { className: 'ys-muted' }, baseline.approval
-            ? baseline.version + ' · ' + baseline.approval.actor
-            : '核对文档里的需求来源与验收标准，再确认当前版本。'),
-          h('ul', { className: 'ys-scope' }, baseline.requirements.map(row =>
-            h('li', { key: row.id }, h('code', null, row.id), h('strong', null, row.title),
-              h('small', null, row.state === 'confirmed' ? row.acceptance : row.state === 'retired' ? '已废弃' : '待处理'))))),
-        (confirmable || pending.length > 0) && h(ActorField, { ...form, busy }),
-        confirmable && primary('确认当前 PRD', { disabled: busy || !form.actor.trim(), onClick: () =>
-          form.confirm({ kind: 'prd', key: baseline.key, actor: form.actor.trim() }) }),
-        designs.length > 0 && h('ul', { className: 'ys-scope' }, designs.map(row => h('li', { key: row.id },
-          h('code', null, row.id), h('strong', null, row.title),
-          row.approval ? h('small', null, '已确认 · ' + row.approval.actor) :
-            row.eligible ? button('确认此设计', { disabled: busy || !form.actor.trim(), onClick: () =>
-              form.confirm({ kind: 'design', key: row.key, designId: row.id, actor: form.actor.trim() }) })
-              : h('small', null, '设计待完善')))));
-    }
-
-    function previewContent(panel, selected, setSelected, form, viewVersion, busy) {
-      const { data, action, params } = panel;
-      if (action === 'document') {
-        const currentVersion = data.versions?.find(row => row.current)?.version;
-        return { title: documents[params.kind].name, subtitle: data.path,
-          content: h(Fragment, null,
-            data.versions?.length > 0 && h('div', { className: 'ys-version-picker' },
-              currentVersion && h(PrdVersion, { version: currentVersion }),
-              !currentVersion && data.versions.length === 1 && h('span', { className: 'ys-muted' }, `历史版本 ${data.version}`),
-              data.versions.length > 1 && h('label', { className: 'ys-field' }, h('span', null, '查看版本'),
-                h('select', { value: data.version, disabled: busy, onChange: event => viewVersion(event.target.value) },
-                  data.versions.map(row => h('option', { key: row.version, value: row.version }, row.version + (row.current ? ' · 当前' : ' · 历史')))))),
-            h('pre', { className: 'ys-document' }, data.text || '文档为空。'),
-            h(ApprovalDetails, { data, form, busy })),
-        };
-      }
-      if (action === 'deliveryHistory') return {
-        title: '历史交付清单',
-        content: data.length ? h('ul', { className: 'ys-scope' }, data.map(row => h('li', { key: row.key },
-          h('strong', null, row.title), h('small', null, [row.prd, row.actor, row.at?.slice(0, 10)].filter(Boolean).join(' · ')),
-          button('查看交付清单', { disabled: busy, onClick: () => form.showManifest(row.key) }))))
-          : h('p', null, '本工作区暂无已归档的交付。'),
-      };
-      if (action === 'delivery') return {
-        title: '交付清单', subtitle: data.title,
-        content: h(Fragment, null,
-          h('dl', { className: 'ys-fields' },
-            h('dt', null, '验收人'), h('dd', null, data.actor),
-            data.contract && h(Fragment, null, h('dt', null, 'PRD 版本'), h('dd', null, data.contract.version)),
-            h('dt', null, '候选版本'), h('dd', null, h('code', null, data.candidate.digest)),
-            h('dt', null, '验证证据'), h('dd', null, data.evidence.evidence)),
-          button('下载交付清单', { disabled: busy, onClick: () => form.saveManifest(data) }),
-          data.contract?.approval?.snapshot && button('下载已确认 PRD', { disabled: busy, onClick: () =>
-            form.getArtifact(params.key, data.contract.approval.snapshot.path) }),
-          data.artifacts.length > 0 && h('ul', { className: 'ys-run-files' }, data.artifacts.map(file => h('li', { key: file.path },
-            button(file.path, { disabled: busy, onClick: () => form.getArtifact(params.key, file.path) }))))),
-      };
-      if (action === 'importPrd') return {
-        title: data.current ? '导入 / 更新 PRD' : '导入 PRD', subtitle: data.path,
-        label: data.ready ? '准备导入会话' : null, disabled: !form.files.length && !form.intake.trim(),
-        content: h(PrdImportForm, { data, form, busy }),
-      };
-      if (action === 'revisePrd') return {
-        title: '修改需求', subtitle: data.path, label: data.ready ? '开始需求变更对话' : null,
-        content: data.ready ? h(Fragment, null,
-          h('p', null, '在对话中说明变更内容，审阅 PRD 补丁和受影响的设计。'),
-          data.current && h('p', { className: 'ys-muted' }, `当前 ${data.current} · 确认更新后保存为 ${data.update.version}`))
-          : issueList(data.problems),
-      };
-      if (action === 'rules') return {
-        title: '自定义协作规则', subtitle: data.paths.agents, label: '打开规则编辑会话', disabled: !form.rules.trim(),
-        content: h('label', { className: 'ys-field ys-doc-form' }, h('span', null, '要新增或修改的规则'),
-          h('textarea', { value: form.rules, rows: 8, disabled: busy,
-            onChange: event => form.setRules(event.target.value) })),
-      };
-      if (Object.hasOwn(preparations, action)) {
-        const { title, button: label, summary } = preparations[action];
-        return { title, subtitle: data.path, label: data.ready ? label : null,
-          content: h(Fragment, null, h('p', null, summary), issueList(data.problems),
-            action !== 'requirements' && data.items.length > 0 && h('ul', { className: 'ys-scope' }, data.items.map(row =>
-              h('li', { key: row.id }, h('code', null, row.id), h('strong', null, row.title),
-                row.designs.length > 0 && h('small', null, row.designs.join(' · ')))))) };
-      }
-      if (action === 'initialize') return {
-        title: '初始化工程文档', label: '打开初始化会话',
-        content: h(Fragment, null, h('p', null, '在会话中盘点已有文档，预览需要补齐的内容。'),
-          data.create.length > 0 && h('ul', null, data.create.map(row => h('li', { key: row.kind }, h('code', null, row.path)))),
-          issueList(data.issues.filter(issue => issue.code !== 'missing').map(issue => issue.message))),
-      };
-      if (action === 'start') return {
-        title: '执行预检', subtitle: `${data.task.id} · ${data.task.title}`, label: data.ready ? '打开开发会话' : null,
-        content: h(Fragment, null, h('p', null, `执行者 ${data.assignee || '待分派'}`),
-          data.ready ? h('p', null, '依赖、设计与写入范围已通过预检。请在开发会话发送草稿。') : issueList(data.problems)),
-      };
-      if (action === 'review') {
-        const canClose = data.ready && !data.delivery;
-        const round = data.round;
-        const heading = data.delivery ? '交付清单已归档。' : '验收通过，等待负责人确认结项。';
-        return { title: '验收检查', subtitle: `${data.task.id} · ${data.task.title}`,
-          label: canClose ? '确认结项并归档' : !data.ready && data.canReview ? '打开独立审核会话' : null,
-          disabled: canClose && !form.actor.trim(),
-          content: h(Fragment, null,
-            h('p', { role: 'status' }, data.ready ? heading : !round && data.canReview ? '等待独立审核' : '验收待处理'),
-            h('dl', { className: 'ys-fields' },
-              h('dt', null, '开发负责人'), h('dd', null, data.task.owner || '待分配'),
-              h('dt', null, '审核记录'), h('dd', null, data.path ?? '待确认'),
-              h('dt', null, '候选摘要'), h('dd', null, h('code', null, data.candidate)),
-              round && h(Fragment, null,
-                h('dt', null, '审核者'), h('dd', null, round.reviewer || '待填写'),
-                h('dt', null, '测试结果'), h('dd', null, round.test || '待填写'),
-                h('dt', null, '结论'), h('dd', null, round.verdict || '待填写'),
-                h('dt', null, '未关闭 P0/P1'), h('dd', null, round.issues || '待填写'),
-                h('dt', null, '测试证据'), h('dd', null, round.evidence || '待填写'),
-                round.release && h(Fragment, null, h('dt', null, '发布交接'), h('dd', null, round.release)))),
-            issueList(data.problems),
-            canClose && h('div', { className: 'ys-change' },
-              h(ActorField, { ...form, busy, label: '结项负责人' }),
-              data.taskEdit && h('div', { className: 'ys-line-diff' },
-                h('code', null, data.taskEdit.before), h('code', null, data.taskEdit.after)))) };
-
-      }
-      return { title: '任务差分', label: data.suggestions.length ? '打开差分处理会话' : null,
-        disabled: !selected.length, content: h(DiffPreview, { data, selected, setSelected }) };
-    }
-
-    function Preview({ panel, close, apply, resume, refresh, viewVersion, selected, setSelected, busy, error, prompt, confirm, getArtifact, saveManifest, showManifest }) {
-      const dialog = useRef(null);
-      const [copyStatus, setCopyStatus] = useState('');
-      const [files, setFiles] = useState([]);
-      const [intake, setIntake] = useState('');
-      const [mode, setMode] = useState('supplement');
-      const [rules, setRules] = useState('');
-      const [actor, setActor] = useState('');
-      const form = { files, setFiles, intake, setIntake, mode, setMode, rules, setRules, actor, setActor, confirm, getArtifact, saveManifest, showManifest };
-      const { title, subtitle, label, content, disabled } = previewContent(panel, selected, setSelected, form, viewVersion, busy);
-      useEffect(() => {
-        const node = dialog.current;
-        node.showModal();
-        return () => node.close();
-      }, []);
-      useEffect(() => setCopyStatus(''), [prompt]);
-      async function copy() {
-        try {
-          await navigator.clipboard.writeText(prompt);
-          setCopyStatus('已复制');
-        } catch {
-          setCopyStatus('请从文本框复制草稿。');
-        }
-      }
-      return h('dialog', { className: 'ys-drawer', ref: dialog, 'aria-labelledby': 'ys-drawer-title',
-        onCancel: event => { event.preventDefault(); close(); },
-      }, h('div', { className: 'ys-drawer-layout' },
-        h('header', { className: 'ys-drawer-header' },
-          h('div', null, h('h2', { id: 'ys-drawer-title' }, title), subtitle && h('p', { className: 'ys-muted' }, subtitle)),
-          button('关闭', { onClick: close, autoFocus: true })),
-        h('div', { className: 'ys-drawer-body' }, content,
-          prompt && h('details', { className: 'ys-prompt', open: true }, h('summary', null, '会话草稿'),
-            h('textarea', { readOnly: true, value: prompt, rows: 8, 'aria-label': '会话草稿' }),
-            navigator.clipboard && button('复制草稿', { onClick: copy }),
-            copyStatus && h('span', { className: 'ys-muted', role: 'status' }, copyStatus))),
-        (label || resume || refresh || error) && h('footer', { className: 'ys-drawer-footer' },
-          error && h('p', { className: 'ys-error', role: 'alert' }, error),
-          label && primary(busy ? '正在准备会话…' : label, { disabled: busy || disabled,
-          onClick: () => apply({ files, intake, mode: panel.data.current ? mode : undefined, rules, actor }) }),
-          resume && button(panel.action === 'review' ? '返回审核会话' : '继续上次对话', { disabled: busy, onClick: resume }),
-          refresh && button('刷新验收', { disabled: busy, onClick: refresh }),
-          panel.action === 'diff' && h('span', { className: 'ys-muted' }, `已选 ${selected.length} 项`))));
     }
 
     function ConversationContent({ renderFactorySlot }) {
@@ -606,40 +98,23 @@ window.__ModuleLoader__.load({
       }, form) : form;
     }
 
-    function Intake({ busy, start, baseline, hasPrd, hasDesign, request }) {
-      const [mode, setMode] = useState('prd');
+    function Intake({ busy, start }) {
       const [intake, setIntake] = useState('');
-      const isPrd = mode === 'prd';
-      const pendingDesign = baseline?.approval && baseline.riskMissing?.length > 0;
-      const ready = baseline?.approval && !pendingDesign &&
-        baseline.requirements.every(row => row.state === 'confirmed' || row.state === 'retired');
-      const valid = isPrd ? ready : intake.trim();
-      return h('form', { className: 'ys-card ys-intake', 'aria-labelledby': 'ys-intake-title',
-        onSubmit: event => {
-          event.preventDefault();
-          if (valid && !busy) start(mode, isPrd ? '' : intake.trim(), isPrd ? baseline : null);
-        } },
-        h('h2', { id: 'ys-intake-title' }, '启动交付'),
-        h('div', { className: 'ys-mode-picker', role: 'group', 'aria-label': '交付方式' },
-          Object.entries(runModes).map(([value, label]) => button(label, { key: value, disabled: busy,
-            'aria-pressed': mode === value, onClick: () => setMode(value) }))),
-        isPrd ? h(Fragment, null,
-          h('p', { className: 'ys-muted' }, ready
-            ? '本次交付使用已确认的 PRD ' + baseline.version + '，共 ' + baseline.requirements.filter(row => row.state === 'confirmed').length + ' 条需求。'
-            : pendingDesign ? '先确认这些需求的技术设计：' + baseline.riskMissing.join('、')
-              : '导入完整需求资料，整理并确认 PRD，即可一键交付或按阶段交接。'),
-          h('div', { className: 'ys-intake-actions' },
-            button(ready ? '查看已确认 PRD' : hasPrd ? '审阅 PRD' : '导入需求资料', { disabled: busy, onClick: () =>
-              hasPrd ? request('document', { kind: 'prd' }) : request('importPrd', {}) }),
-            pendingDesign && button(hasDesign ? '查看架构设计' : '讨论技术设计', { disabled: busy, onClick: () =>
-              hasDesign ? request('document', { kind: 'design' }) : request('design', {}) }),
-            hasPrd && !ready && button('更新需求资料', { disabled: busy, onClick: () => request('importPrd', {}) })))
-          : h('label', { className: 'ys-intake-field' }, h('strong', null, '要实现什么'),
-            h('textarea', { rows: 3, maxLength: 8000, value: intake, disabled: busy,
-              placeholder: '描述小改动的目标、期望结果和验收条件', onChange: event => setIntake(event.target.value) })),
-        h('div', { className: 'ys-intake-actions' },
-          h('button', { type: 'submit', className: 'ys-primary', disabled: busy || !valid },
-            busy ? '正在处理…' : isPrd ? '按此 PRD 一键交付' : '开始实现')));
+      return h('form', { className: 'ys-card ys-intake', onSubmit: event => {
+        event.preventDefault();
+        if (intake.trim() && !busy) start('quick', intake.trim());
+      } },
+      h('h2', null, '快速实现'),
+      h('label', { className: 'ys-intake-field' }, '目标和验收条件', h('textarea', {
+        rows: 3, maxLength: 8000, value: intake, disabled: busy, onChange: event => setIntake(event.target.value),
+      })),
+      h('button', { type: 'submit', className: 'ys-primary', disabled: busy || !intake.trim() }, '开始实现'));
+    }
+
+    function ActorField({ actor, setActor, busy, label = '确认人' }) {
+      return h('label', { className: 'ys-field ys-actor' }, h('span', null, label),
+        h('input', { value: actor, maxLength: 80, placeholder: '姓名或团队身份', disabled: busy,
+          onChange: event => setActor(event.target.value) }));
     }
 
     function RunCard({ run, busy, embedded, open, control, download, approve, showManifest }) {
@@ -694,17 +169,302 @@ window.__ModuleLoader__.load({
           canStop && button('结束运行', { disabled: busy, onClick: () => control(run, 'stop') })));
     }
 
-    function Panel({ ctx, stageSessions, SessionProvider, renderSlot }) {
+    const stageNames = ['需求接入', '架构设计', '任务编排', '开发与验收'];
+    const prdLabels = { raw: ['待整理', 'danger'], pending: ['待确认', 'pending'], ready: ['就绪', 'success'] };
+    const stageDescriptions = [
+      '整理需求与验收标准，把需要决策的问题留给你。',
+      '把已确认需求落实到技术方案，并确认交付边界。',
+      '检查任务能否按依赖执行，以及每项任务对应的需求。',
+      '实现完成后，研序逐条对照本版 PRD 验收。',
+    ];
+    const phaseStage = { design: 1, plan: 2, develop: 3, verify: 3, repair: 3 };
+    const phaseLabels = { design: '生成设计中', plan: '编排任务中', develop: '开发中', verify: '验收中', repair: '修复中' };
+    const runningJob = job => ['dispatching', 'running', 'submitted'].includes(job?.status);
+    const requirementRows = version => version.requirements ?? [];
+    const taskLabel = id => `TASK-${String(id).padStart(3, '0')}`;
+    const lastResult = version => version.rounds.at(-1);
+    const delivered = version => Boolean(lastResult(version)?.checks.every(row => row.result === 'PASS') && !version.job);
+
+    function recommendedStage(version) {
+      if (!version || version.status !== 'ready') return 0;
+      if (version.design?.state !== 'approved') return 1;
+      if (!version.tasks) return 2;
+      return 3;
+    }
+
+    function versionStages(version) {
+      const waiting = ['未开始', 'neutral'];
+      if (!version) return stageNames.map(() => waiting);
+      const job = version.job;
+      const current = job && (job.status === 'blocked' ? ['需要处理', 'danger']
+        : job.status === 'waiting' ? ['等待继续', 'pending'] : [phaseLabels[job.phase], 'pending']);
+      return [
+        version.status === 'ready' ? ['已完成', 'success'] : prdLabels[version.status],
+        version.design?.state === 'approved' ? ['已完成', 'success']
+          : job?.phase === 'design' ? current
+          : version.design ? ['待确认', 'pending'] : version.status === 'ready' && !version.readOnly ? ['可开始', 'neutral'] : waiting,
+        version.tasks ? ['已完成', 'success'] : job?.phase === 'plan' ? current
+          : version.design?.state === 'approved' && !version.readOnly ? ['可开始', 'neutral'] : waiting,
+        delivered(version) ? ['已完成', 'success'] : job && phaseStage[job.phase] === 3 ? current
+          : version.tasks && !version.readOnly ? ['可开始', 'neutral'] : waiting,
+      ];
+    }
+
+    function Badge({ status }) {
+      return h('span', { className: 'ys-version-badge', 'data-tone': status[1] }, status[0]);
+    }
+
+    function StageNav({ version, stage, choose }) {
+      return h('nav', { className: 'ys-stage-nav', 'aria-label': '交付阶段' },
+        versionStages(version).map(([status, tone], index) =>
+          button(h(Fragment, null,
+            h('span', { className: 'ys-stage-marker', 'data-tone': tone, 'aria-hidden': true },
+              tone === 'success' ? '✓' : String(index + 1).padStart(2, '0')),
+            h('span', null, h('strong', null, stageNames[index]), h('small', { 'data-tone': tone }, status))),
+          { className: 'ys-version-step', key: index, 'aria-current': stage === index ? 'step' : undefined,
+            onClick: () => choose(index) })));
+    }
+
+    function VersionList({ title, meta, children }) {
+      return h('section', { className: 'ys-card ys-version-list' },
+        h('div', { className: 'ys-version-panel-head' }, h('h2', null, title), meta && h('p', { className: 'ys-muted' }, meta)),
+        h('ul', { className: 'ys-version-rows' }, children));
+    }
+
+    function VersionAside({ title, fields, children }) {
+      return h('aside', { className: 'ys-card ys-version-aside' }, h('h2', null, title),
+        h('dl', null, fields.map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))), children);
+    }
+
+    function VersionNotice({ title, copy, children }) {
+      return h('section', { className: 'ys-card ys-version-notice' }, h('h2', null, title),
+        h('p', { className: 'ys-muted' }, copy), children);
+    }
+
+    function VersionRow({ id, title, status, children }) {
+      return h('li', null,
+        h('div', { className: 'ys-version-row-head' }, h('div', null, h('code', null, id), h('h3', null, title)),
+          status && h(Badge, { status })), children);
+    }
+
+    function JobCard({ version, stage, busy, show, openSession }) {
+      const job = version.job;
+      if (!job || phaseStage[job.phase] !== stage) return null;
+      const status = versionStages(version)[stage];
+      return h('div', { className: 'ys-card ys-version-job', role: 'status', 'data-tone': status[1] },
+        h('div', null, h('strong', null, status[0]), job.reason && h('p', null, job.reason)),
+        h('div', { className: 'ys-actions' },
+          job.sessionId && button('查看执行会话', { disabled: busy, onClick: () => openSession(job.sessionId) }),
+          !runningJob(job) && !version.readOnly && primary('继续执行', { disabled: busy, onClick: () => show({ kind: 'retry' }) })));
+    }
+
+    function RequirementStage({ version, locked, show, busy }) {
+      const rows = requirementRows(version);
+      const pending = rows.filter(row => row.status === 'pending');
+      const confirmed = rows.filter(row => row.status === 'confirmed').length;
+      const displayRows = [...pending, ...rows.filter(row => row.status !== 'pending')];
+      return h('div', { className: 'ys-version-columns' },
+        version.requirements
+          ? h(VersionList, { title: '需求清单', meta: `已确认 ${confirmed}/${confirmed + pending.length} · 待确认 ${pending.length}` },
+            displayRows.map(row => h(VersionRow, { key: row.id, id: row.id, title: row.title,
+              status: row.status === 'confirmed' ? ['已确认', 'success'] : row.status === 'retired' ? ['已撤回', 'neutral'] : ['待确认', 'pending'] },
+            row.description && h('p', { className: 'ys-version-copy ys-muted' }, row.description.split('\n')
+              .filter(line => !/^\s*[-*+]?\s*(?:\*\*)?(?:状态|验收标准|status|acceptance|criteria)\s*[:：]/i.test(line)).join('\n')),
+            row.status !== 'pending' && row.criterion && h('details', null, h('summary', null, '验收标准'),
+              h('p', { className: 'ys-version-copy' }, row.criterion)),
+            row.status === 'pending' && h('div', { className: 'ys-version-question' },
+              h('strong', null, row.question), row.criterion && h('p', { className: 'ys-version-copy' }, row.criterion),
+              !version.readOnly && (row === pending[0] ? primary : button)('确认这条需求',
+                { disabled: busy || locked, onClick: () => show({ kind: 'confirm', row }) })))))
+          : h(VersionNotice, { title: 'PRD 已接入，等待整理',
+            copy: version.readOnly ? '此历史版本保留了接入时的原文。' : '整理会提取需求条目及验收标准，并标出需要你确认的问题。' }),
+        h(VersionAside, { title: '版本资料', fields: [
+          ['PRD', `${version.id} · ${version.title}`], ['来源', version.sourceName],
+          ['版本范围', version.readOnly ? '历史版本 · 只读' : '当前版本'],
+        ] }, button('查看原始 PRD ↗', { className: 'ys-quiet', onClick: () => show({ kind: 'source' }) })));
+    }
+
+    function DesignStage({ version, busy, locked, edit, choose }) {
+      if (version.status !== 'ready') return h(VersionNotice, { title: '等待需求就绪', copy: '整理并确认本版需求后即可开始设计。' },
+        button('回到需求接入', { onClick: () => choose(0) }));
+      if (!version.design) return h(VersionNotice, { title: '本版尚无技术方案',
+        copy: version.readOnly ? '该版本没有可证实的技术方案记录。' : '生成方案后，核对涉及的模块、兼容性与验收方式。' },
+        !version.readOnly && !version.job && primary('生成技术方案', { disabled: busy || locked, onClick: () => edit('design') }));
+      return h('div', { className: 'ys-version-columns' },
+        h(VersionList, { title: '技术方案', meta: `${version.design.entries.length} 项设计` },
+          version.design.entries.map((item, index) => {
+            const requirement = requirementRows(version).find(row => row.id === item.requirement);
+            return h(VersionRow, { key: item.requirement, id: `DES-${String(index + 1).padStart(3, '0')} · ${item.requirement}`, title: requirement.title },
+              h('p', { className: 'ys-version-copy' }, item.detail),
+              h('details', null, h('summary', null, '关联验收标准'), h('p', { className: 'ys-version-copy' }, requirement.criterion)));
+          })),
+        h(VersionAside, { title: '设计确认', fields: [
+          ['覆盖范围', `已关联 ${version.design.entries.length} 条需求`],
+          ['状态', version.design.state === 'approved' ? '已确认' : '等待负责人确认'],
+        ] }, version.design.state === 'draft' && !version.readOnly && h('div', { className: 'ys-actions' },
+          primary('确认技术方案', { disabled: busy || locked, onClick: () => edit('approve') }),
+          button('重新生成', { disabled: busy || locked, onClick: () => edit('design') }))));
+    }
+
+    function PlanningStage({ version, busy, locked, edit, choose }) {
+      if (version.design?.state !== 'approved') return h(VersionNotice, { title: '等待设计确认', copy: '确认本版技术方案后可以生成任务清单。' },
+        button('回到架构设计', { onClick: () => choose(1) }));
+      if (!version.tasks) return h(VersionNotice, { title: '本版尚无任务',
+        copy: version.readOnly ? '该版本没有可证实的任务编排记录。' : '研序会把方案拆为任务，并将任务关联到验收标准。' },
+        !version.readOnly && !version.job && primary('生成任务清单', { disabled: busy || locked, onClick: () => edit('plan') }));
+      return h('div', { className: 'ys-version-columns' },
+        h(VersionList, { title: '任务清单', meta: `${version.tasks.length} 项任务` },
+          version.tasks.map(task => h(VersionRow, { key: task.id, id: `${taskLabel(task.id)} · ${task.requirements.join('、')}`, title: task.title },
+            h('p', { className: 'ys-version-copy' }, task.acceptance),
+            h('p', { className: 'ys-muted' }, task.dependencies.length ? `依赖 ${task.dependencies.map(taskLabel).join('、')}` : '无前置任务')))),
+        h(VersionAside, { title: '编排结果', fields: [
+          ['需求覆盖', `${new Set(version.tasks.flatMap(task => task.requirements)).size} 条`],
+          ['执行顺序', '先执行前置任务，再推进依赖任务'],
+        ] }));
+    }
+
+    function ExecutionStage({ version, busy, openSession, choose }) {
+      if (!version.tasks) return h(VersionNotice, { title: '等待任务编排', copy: '生成任务清单后即可开始开发。' },
+        button('回到任务编排', { onClick: () => choose(2) }));
+      const latest = lastResult(version);
+      const requirements = requirementRows(version).filter(row => row.status === 'confirmed');
+      const complete = version.tasks.filter(task => task.status === 'DONE').length;
+      const passed = latest?.checks.filter(check => check.result === 'PASS').length ?? 0;
+      const checks = { PASS: ['已通过', 'success'], FAIL: ['未通过', 'danger'], UNVERIFIED: ['未验证', 'danger'] };
+      return h('div', { className: 'ys-version-columns' },
+        h(VersionList, { title: 'PRD 验收清单', meta: latest ? `${passed}/${requirements.length} 项通过` : `${requirements.length} 项验收` },
+          requirements.map(row => {
+            const related = version.tasks.filter(task => task.requirements.includes(row.id));
+            const check = latest?.checks.find(item => item.requirement === row.id);
+            const status = check ? checks[check.result]
+              : version.job?.phase === 'verify' ? ['验收中', 'pending']
+              : related.every(task => task.status === 'DONE') ? ['已实现', 'success']
+              : related.some(task => task.status === 'IN_PROGRESS') ? ['实现中', 'pending'] : ['待开发', 'neutral'];
+            return h(VersionRow, { key: row.id,
+              id: [row.id, ...related.map(task => taskLabel(task.id))].join(' · '), title: row.title, status },
+            h('p', { className: 'ys-version-copy' }, row.criterion),
+            check && h('details', { open: check.result !== 'PASS' }, h('summary', null, '验收证据'),
+              h('p', { className: 'ys-version-copy' }, check.actual),
+              check.command && h('p', { className: 'ys-version-copy' }, check.command.command + ' · 退出码 ' + check.command.exitCode),
+              h('pre', { className: 'ys-version-source' }, check.evidence)));
+          })),
+        h(VersionAside, { title: '运行记录', fields: [
+          ['验收依据', `${version.id} · ${version.title}`],
+          ['任务进度', `${complete}/${version.tasks.length} 项已实现`],
+          ['交付状态', delivered(version) ? '已通过 · 自动结项'
+            : version.job ? versionStages(version)[3][0] : '待开始'],
+        ] },
+        version.rounds.map((round, index) => h('details', { key: index },
+          h('summary', null, `第 ${index + 1} 轮验收`),
+          h('ul', { className: 'ys-version-round' }, round.checks.map(check => h('li', { key: check.requirement },
+            h('strong', null, `${check.requirement} · ${checks[check.result][0]}`),
+            h('p', { className: 'ys-version-copy' }, check.actual), h('p', { className: 'ys-version-copy ys-muted' }, check.evidence)))),
+          button('查看验收会话', { disabled: busy, onClick: () => openSession(round.sessionId) })))));
+    }
+
+    function VersionPage({ version, stage, busy, locked, edit, show, openSession, choose }) {
+      let next;
+      if (stage === 1 && version?.design?.state === 'approved') next = primary('任务编排 →', { onClick: () => choose(2) });
+      if (stage === 2 && version?.tasks) next = primary('开发与验收 →', { onClick: () => choose(3) });
+      if (stage === 3 && version?.tasks && !version.readOnly && !version.job && !version.rounds.length) {
+        next = primary('开始开发', { disabled: busy || locked, onClick: () => edit('develop') });
+      }
+      const Component = [RequirementStage, DesignStage, PlanningStage, ExecutionStage][stage];
+      return h('section', { 'aria-labelledby': 'ys-version-heading' },
+        h('div', { className: 'ys-version-heading' }, h('div', null,
+          h('h1', { id: 'ys-version-heading' }, stageNames[stage]),
+          h('p', { className: 'ys-muted' }, stageDescriptions[stage])), next),
+        version ? h(Fragment, null,
+          version.readOnly && h('p', { className: 'ys-version-archive ys-muted' }, '正在查看历史版本'),
+          h(JobCard, { version, stage, busy, show, openSession }),
+          h(Component, { version, busy, locked, edit, show, openSession, choose }))
+          : h(VersionNotice, { title: '这个工作区还没有 PRD', copy: '上传 Markdown 或纯文本，也可以粘贴需求说明。' }));
+    }
+
+    function VersionDialog({ modal, version, busy, error, close, edit, getDeliveredFile, saveManifest }) {
+      const updating = modal.kind === 'update';
+      const importing = updating || modal.kind === 'create';
+      const [title, setTitle] = useState(updating ? version.title : '');
+      const [source, setSource] = useState(updating ? version.source : '');
+      const [sourceName, setSourceName] = useState('');
+      const [criterion, setCriterion] = useState(modal.row?.criterion ?? '');
+      const [note, setNote] = useState('');
+      const [fileError, setFileError] = useState('');
+      const [reading, setReading] = useState(false);
+      const element = useRef(null);
+      const upload = useRef(0);
+      useEffect(() => { element.current?.showModal(); return () => { upload.current++; }; }, []);
+      const labels = { manifest: '历史交付清单', update: '更新 PRD', create: '新增 PRD', confirm: '确认需求', source: '原始 PRD', retry: '继续执行' };
+      const valid = importing ? title.trim() && source.trim() : modal.kind !== 'confirm' || criterion.trim();
+      async function readFile(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        const sequence = ++upload.current;
+        setFileError('');
+        setReading(true);
+        try {
+          if (!/\.(?:md|txt)$/i.test(file.name) || file.size > 120000) throw new Error('请选择较小的 .md 或 .txt 文件。');
+          const raw = await file.text();
+          if (!raw.trim() || raw.length > 38000 || raw.includes('\0')) throw new Error('PRD 须为有效文本，最多 38,000 字。');
+          if (upload.current !== sequence) return;
+          setSource(raw);
+          setSourceName(file.name);
+          setTitle(existing => existing || file.name.replace(/\.(?:md|txt)$/i, '').slice(0, 120));
+        } catch (failure) {
+          if (upload.current === sequence) setFileError(failure.message);
+        } finally {
+          if (upload.current === sequence) setReading(false);
+        }
+      }
+      function submit(event) {
+        event.preventDefault();
+        if (busy || reading || !valid || ['source', 'manifest'].includes(modal.kind)) return;
+        if (importing) edit(modal.kind, { title, source, sourceName });
+        else if (modal.kind === 'confirm') edit('confirm', { requirement: modal.row.id, criterion });
+        else edit('retry', { note });
+      }
+      return h('dialog', { ref: element, className: 'ys-version-dialog', 'aria-labelledby': 'ys-dialog-title',
+        onCancel: event => { event.preventDefault(); if (!busy) close(); } },
+      h('form', { onSubmit: submit }, h('h2', { id: 'ys-dialog-title' }, labels[modal.kind]),
+        importing && h(Fragment, null,
+          h('p', { className: 'ys-muted' }, updating ? `提交完整修订稿后建立新版本，${version.id} 保留为历史版本。` : '上传或粘贴需求正文，建立一个 PRD 版本。'),
+          h('label', null, '版本名称', h('input', { value: title, maxLength: 120, required: true, disabled: busy,
+            onChange: event => setTitle(event.target.value) })),
+          h('label', null, '上传 PRD（.md 或 .txt）', h('input', { type: 'file', accept: '.md,.txt', disabled: busy, onChange: readFile })),
+          h('label', null, 'PRD 正文', h('textarea', { value: source, maxLength: 38000, required: true, disabled: busy,
+            placeholder: '可用「## 需求名称」拆分需求，用「验收标准：」标记通过条件。',
+            onChange: event => setSource(event.target.value) }))),
+        modal.kind === 'confirm' && h(Fragment, null, h('p', null, `${modal.row.id} · ${modal.row.title}`),
+          h('label', null, '验收标准', h('textarea', { value: criterion, maxLength: 4000, required: true, disabled: busy,
+            onChange: event => setCriterion(event.target.value) }))),
+        modal.kind === 'retry' && h(Fragment, null, h('p', null, version.job.reason),
+          h('label', null, '补充说明（选填）', h('textarea', { value: note, maxLength: 2500, disabled: busy,
+            onChange: event => setNote(event.target.value) }))),
+        modal.kind === 'source' && h('pre', { className: 'ys-version-source' }, version.source),
+        modal.kind === 'manifest' && h(Fragment, null,
+          h('p', null, modal.manifest.title),
+          h('p', { className: 'ys-version-copy' }, modal.manifest.evidence?.evidence),
+          h('div', { className: 'ys-actions' },
+            button('下载交付清单', { onClick: () => saveManifest(modal.manifest) }),
+            modal.manifest.contract?.approval?.snapshot && button('下载已确认 PRD', {
+              onClick: () => getDeliveredFile(modal.key, modal.manifest.contract.approval.snapshot.path),
+            }),
+            modal.manifest.artifacts?.map(file => button(file.path, { key: file.path, disabled: busy,
+              onClick: () => getDeliveredFile(modal.key, file.path) })))),
+        (fileError || error) && h('p', { className: 'ys-error', role: 'alert' }, fileError || error),
+        h('div', { className: 'ys-version-dialog-actions' },
+          button(['source', 'manifest'].includes(modal.kind) ? '关闭' : '取消', { disabled: busy, onClick: close }),
+          !['source', 'manifest'].includes(modal.kind) && h('button', { type: 'submit', className: 'ys-primary', disabled: busy || reading || !valid },
+            importing ? '保存版本' : labels[modal.kind]))));
+    }
+
+    function Panel({ ctx, SessionProvider, renderSlot }) {
       const [catalog, setCatalog] = useState(null);
       const [workspace, setWorkspace] = useState('');
       const [report, setReport] = useState(null);
-      const [snapshot, setSnapshot] = useState(0);
-      const [filter, setFilter] = useState('');
-      const [task, setTask] = useState('');
-      const [owner, setOwner] = useState('');
-      const [baseline, setBaseline] = useState('HEAD');
+      const [selection, setSelection] = useState('');
       const [selectedStage, setSelectedStage] = useState(null);
-      const [preview, setPreview] = useState(null);
+      const [modal, setModal] = useState(null);
       const [chat, setChat] = useState(null);
       const [runs, setRuns] = useState(null);
       const [runError, setRunError] = useState('');
@@ -713,17 +473,15 @@ window.__ModuleLoader__.load({
       const [workspacePath, setWorkspacePath] = useState('');
       const [workspaceError, setWorkspaceError] = useState('');
       const [addingWorkspace, setAddingWorkspace] = useState(false);
-      const [checked, setChecked] = useState([]);
-      const [prompt, setPrompt] = useState('');
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
-      const active = useRef(null);
-      const detailRef = useRef(null);
-      const boardRef = useRef(null);
-      const revealDetails = useRef(false);
-      const diffRef = useRef(null);
+      const [loadError, setLoadError] = useState('');
       const runAction = useRef(null);
+      const editAction = useRef(null);
       const runRefresh = useRef(0);
+      const reportRefresh = useRef(0);
+      const version = report?.version;
+      const stage = selectedStage ?? recommendedStage(version);
 
       useEffect(() => {
         const ctrl = new AbortController();
@@ -733,27 +491,31 @@ window.__ModuleLoader__.load({
           const current = ctx.get('uiWorkspace')?.mainReference?.sessionId;
           const same = current && rows.find(row => row.sessionIds.includes(current));
           setWorkspace(same?.id ?? rows[0]?.id ?? '');
-        }).catch(failure => { if (!ctrl.signal.aborted) setError(failure.message); });
+        }).catch(failure => { if (!ctrl.signal.aborted) setLoadError(failure.message); });
         return () => ctrl.abort();
       }, [ctx]);
 
       useEffect(() => {
-        active.current?.abort();
-        if (!workspace) { setBusy(false); return undefined; }
+        if (!workspace) return;
         const ctrl = new AbortController();
-        active.current = ctrl;
-        setBusy(true);
-        setError('');
-        api({ action: 'overview', workspace }, ctrl.signal).then(data => {
-          if (ctrl.signal.aborted) return;
-          setReport(data);
-        }).catch(failure => {
-          if (ctrl.signal.aborted) return;
-          setReport(null);
-          setError(failure.message);
-        }).finally(() => { if (!ctrl.signal.aborted) setBusy(false); });
-        return () => ctrl.abort();
-      }, [workspace, snapshot]);
+        let timer;
+        async function refresh() {
+          const sequence = ++reportRefresh.current;
+          try {
+            const data = await api({ action: 'versionDelivery', workspace, version: selection || undefined }, ctrl.signal);
+            if (!ctrl.signal.aborted && sequence === reportRefresh.current && !editAction.current) {
+              setReport(data);
+              setLoadError('');
+            }
+          } catch (failure) {
+            if (!ctrl.signal.aborted && sequence === reportRefresh.current) setLoadError(failure.message);
+          } finally {
+            if (!ctrl.signal.aborted) timer = setTimeout(refresh, 1600);
+          }
+        }
+        refresh();
+        return () => { ctrl.abort(); clearTimeout(timer); reportRefresh.current++; };
+      }, [workspace, selection]);
 
       useEffect(() => {
         if (!workspace) return;
@@ -767,26 +529,14 @@ window.__ModuleLoader__.load({
           } catch (failure) {
             if (!ctrl.signal.aborted && sequence === runRefresh.current) setRunError(failure.message);
           } finally {
-            if (!ctrl.signal.aborted) timer = setTimeout(refresh, 2000);
+            if (!ctrl.signal.aborted) timer = setTimeout(refresh, 4000);
           }
         }
         refresh();
         return () => { ctrl.abort(); clearTimeout(timer); runRefresh.current++; };
       }, [workspace]);
 
-      const delivery = report?.delivery;
-      const tasks = report?.tasks.filter(row => !filter || taskState(row) === filter) ?? [];
-      const preferred = task || delivery?.task;
-      const focused = tasks.find(row => row.id === preferred) ?? tasks[0];
-      useEffect(() => setOwner(focused?.owner ?? ''), [focused?.id, focused?.owner]);
-      useEffect(() => {
-        if (revealDetails.current && detailRef.current) {
-          revealDetails.current = false;
-          detailRef.current.focus({ preventScroll: true });
-          detailRef.current.scrollIntoView({ block: 'nearest' });
-        }
-      });
-      useEffect(() => () => active.current?.abort(), []);
+      useEffect(() => () => editAction.current?.abort(), []);
       useEffect(() => () => runAction.current?.abort(), []);
       useEffect(() => () => chat?.reference.release(), [chat?.reference]);
       const chatRun = chat?.runId ? runs?.find(run => run.id === chat.runId) : null;
@@ -798,42 +548,42 @@ window.__ModuleLoader__.load({
         blocks?.set(id, { reason: `研序交付${runStates[chatRun.status]}` });
         return () => blocks?.set(id, undefined);
       }, [ctx, chatRun?.sessionId, composerBlocked, chatRun?.status]);
-      function selectTask(id, clearFilter = true) {
-        revealDetails.current = true;
-        if (clearFilter) setFilter('');
-        setTask(id);
-        if (focused?.id === id && detailRef.current) {
-          revealDetails.current = false;
-          detailRef.current.focus({ preventScroll: true });
-          detailRef.current.scrollIntoView({ block: 'nearest' });
-        }
-      }
 
-      function closePreview() {
-        active.current?.abort();
-        setBusy(false);
-        setPreview(null);
-        setPrompt('');
+      function show(next) {
         setError('');
+        setModal(next);
       }
 
-      async function showChat(action, sessionKey, options, signal) {
-        const reference = await openStageConversation(ctx, workspace, options, signal);
-        if (signal.aborted) {
-          reference.release();
-          return;
-        }
+      async function edit(action, fields = {}) {
+        if (editAction.current || busy) return;
+        const ctrl = new AbortController();
+        editAction.current = ctrl;
+        setBusy(true);
+        setError('');
         try {
-          await api({ action: 'saveHandoff', workspace }, signal, { key: sessionKey, sessionId: reference.sessionId });
-          signal.throwIfAborted();
+          const data = await api({ action: 'deliveryEdit', workspace }, ctrl.signal, {
+            action, revision: report.revision, version: version?.id, ...fields,
+          });
+          if (ctrl.signal.aborted) return;
+          reportRefresh.current++;
+          setReport(data);
+          setModal(null);
+          if (['create', 'update'].includes(action)) setSelection('');
+          if (['update', 'create', 'organize'].includes(action)) setSelectedStage(0);
         } catch (failure) {
-          reference.release();
-          throw failure;
+          if (!ctrl.signal.aborted) setError(failure.message);
+        } finally {
+          editAction.current = null;
+          if (!ctrl.signal.aborted) setBusy(false);
         }
-        stageSessions.set(sessionKey, reference.sessionId);
-        setChat({ reference, action });
       }
 
+      function openSession(id) {
+        changeRun(async signal => {
+          const reference = await openStageConversation(ctx, workspace, { sessionId: id }, signal);
+          setChat({ reference });
+        });
+      }
       function changeRun(operation) {
         if (runAction.current) return;
         const ctrl = new AbortController();
@@ -854,7 +604,7 @@ window.__ModuleLoader__.load({
         setRuns(rows => [run, ...(rows ?? []).filter(row => row.id !== run.id)]);
       }
 
-      function startRun(mode, intake, baseline) {
+      function startRun(mode, intake) {
         changeRun(async signal => {
           const conversation = ctx.get('conversation');
           if (!conversation?.sendSession) throw new Error('当前 Harness 组合缺少会话发送组件。');
@@ -863,9 +613,9 @@ window.__ModuleLoader__.load({
           let shown = false;
           let sent = false;
           try {
-            const title = baseline ? 'PRD ' + baseline.version : intake.trim().split(/\r?\n/)[0].slice(0, 120);
+            const title = intake.trim().split(/\r?\n/)[0].slice(0, 120);
             const result = await api({ action: 'runStart', workspace }, signal, {
-              mode, title, intake, sessionId: reference.sessionId, baselineKey: baseline?.key,
+              mode, title, intake, sessionId: reference.sessionId,
             });
             registered = result.run;
             updateRun(registered);
@@ -979,83 +729,25 @@ window.__ModuleLoader__.load({
         saveFile(new Blob([JSON.stringify(manifest, null, 2) + '\n'], { type: 'application/json' }), 'delivery.json');
       }
 
-      function confirmProjectApproval(input) {
+      function showManifest(key) {
         changeRun(async signal => {
-          await api({ action: 'confirmApproval', workspace }, signal, input);
-          await request('document', { kind: input.kind }, { refreshBoard: true });
+          const manifest = await api({ action: 'delivery', workspace, key }, signal);
+          if (chat) setChat(null);
+          show({ kind: 'manifest', manifest, key });
         });
-      }
-
-      async function request(action, params, { apply = false, resume, files = [], intake = '', mode, rules = '', actor = '', refreshBoard = false } = {}) {
-        active.current?.abort();
-        const ctrl = new AbortController();
-        active.current = ctrl;
-        setBusy(true);
-        setError('');
-        setPrompt('');
-        try {
-          if (resume) {
-            await showChat(action, stageSessionKey(workspace, action, preview.data), { sessionId: resume }, ctrl.signal);
-            return;
-          }
-          const query = { action, workspace, ...params };
-          if (!apply) {
-            const [data, updatedReport] = await Promise.all([
-              api(query, ctrl.signal),
-              refreshBoard ? api({ action: 'overview', workspace }, ctrl.signal) : null,
-            ]);
-            if (ctrl.signal.aborted) return;
-            if (updatedReport) setReport(updatedReport);
-            const stage = !['document', 'delivery', 'deliveryHistory'].includes(action);
-            const key = stage ? stageSessionKey(workspace, action, data) : null;
-            const handoff = key && (stageSessions.get(key) ??
-              (await api({ action: 'handoff', workspace, key }, ctrl.signal)).sessionId);
-            if (ctrl.signal.aborted) return;
-            setChecked([]);
-            setPreview({ action, params, data, handoff });
-            return;
-          }
-          const data = preview.data;
-          if (action === 'review' && data.ready && !data.delivery) {
-            const { delivery } = await api({ action: 'sealTask', workspace }, ctrl.signal, {
-              taskId: data.task.id, actor, expected: data.token, expectedReview: data.reviewToken,
-            });
-            await request('delivery', { key: delivery.key }, { refreshBoard: true });
-            return;
-          }
-          const result = await api({ ...query, draft: '1', expected: data.token, expectedReview: data.reviewToken,
-            ref: data.baseline ?? params.ref, selected: checked.join(','), mode }, ctrl.signal);
-          if (ctrl.signal.aborted) return;
-          let draft = result.prompt;
-          if (action === 'importPrd') {
-            if (intake.trim()) files = [...files, new File([intake.trim()], '粘贴的需求说明.md', { type: 'text/markdown' })];
-            draft += `\n本次选定的附件 ${JSON.stringify(files.map(file => file.name))}。`;
-          }
-          if (action === 'rules') draft += `\n\n【规则调整要求】\n${rules.trim()}`;
-          setPrompt(draft);
-          const sessionKey = stageSessionKey(workspace, action, result);
-          const closing = action === 'review' && result.ready;
-          const sessionId = closing ? stageSessions.get(sessionKey) : undefined;
-          await showChat(action, sessionKey, { sessionId, prompt: draft, files,
-            whenDraftExists: closing ? 'keep' : 'append' }, ctrl.signal);
-        } catch (failure) {
-          if (!ctrl.signal.aborted) setError(failure.message);
-        } finally {
-          if (!ctrl.signal.aborted) setBusy(false);
-        }
       }
 
       function changeWorkspace(id) {
         closeWorkspaceForm();
-        setIntakeOpen(false);
-        closePreview();
         setReport(null);
         setRuns(null);
         setRunError('');
+        setLoadError('');
+        setIntakeOpen(false);
+        setLegacyManifests([]);
+        show(null);
         setWorkspace(id);
-        setTask('');
-        setFilter('');
-        setBaseline('HEAD');
+        setSelection('');
         setSelectedStage(null);
       }
 
@@ -1091,95 +783,76 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function openDiff() {
-        const node = diffRef.current;
-        if (!node) return;
-        node.open = true;
-        node.querySelector('input')?.focus({ preventScroll: true });
-        node.scrollIntoView({ block: 'nearest' });
-      }
+      const [legacyManifests, setLegacyManifests] = useState([]);
+      useEffect(() => {
+        if (!workspace || !intakeOpen) return;
+        const ctrl = new AbortController();
+        api({ action: 'deliveryHistory', workspace }, ctrl.signal).then(rows => {
+          if (!ctrl.signal.aborted) setLegacyManifests(rows);
+        }).catch(failure => { if (!ctrl.signal.aborted) setRunError(failure.message); });
+        return () => ctrl.abort();
+      }, [workspace, intakeOpen, runs?.find(row => row.status === 'done')?.id]);
 
-      function openTaskBoard() {
-        const node = boardRef.current;
-        node?.focus({ preventScroll: true });
-        node?.scrollIntoView({ block: 'nearest' });
-      }
-
-      const runCardProps = { busy, open: openRun, control: controlRun, download: downloadArtifact, approve: acceptRun,
-        showManifest: key => { setChat(null); request('delivery', { key }); } };
+      const runCardProps = { busy, open: openRun, control: controlRun, download: downloadArtifact, approve: acceptRun, showManifest };
       if (chat) return h('section', { className: 'ys-stage-chat' + (chat.runId ? ' ys-run-chat' : ''), 'aria-labelledby': 'ys-stage-chat-title' },
         h('header', { className: 'ys-stage-chat-header' },
-          button(chat.action === 'review' ? '返回验收面板' : '返回工作台', { disabled: busy, onClick: () => {
-            setChat(null);
-            if (chat.action === 'review') {
-              request('review', preview.params, { refreshBoard: true });
-            } else {
-              closePreview();
-              setSnapshot(value => value + 1);
-            }
-          } }),
-          h('h2', { id: 'ys-stage-chat-title' }, chat.runId ? '执行对话' : chatTitles[chat.action]),
+          button('返回工作台', { disabled: busy, onClick: () => setChat(null) }),
+          h('h2', { id: 'ys-stage-chat-title' }, chat.runId ? '执行对话' : '版本交付会话'),
           h('span', null, catalog?.find(item => item.id === workspace)?.title)),
-        chat.runId && h('div', { className: 'ys ys-chat-progress' },
+        chatRun && h('div', { className: 'ys ys-chat-progress' },
           runError && h('p', { className: 'ys-error', role: 'alert' }, runError),
-          chatRun && h(RunCard, { ...runCardProps, run: chatRun, embedded: true })),
+          h(RunCard, { ...runCardProps, run: chatRun, embedded: true })),
         h(SessionProvider, { session: chat.reference }, renderSlot('yansu.conversation', {})));
 
-      const taskBoard = report && h(Tasks, {
-        key: 'tasks', report, filter, setFilter, tasks, focused, selectTask: id => selectTask(id, false), owner, setOwner, request, busy, detailRef, boardRef,
-      });
-      const currentVersion = report?.prdVersions?.find(row => row.current)?.version;
-      const docShelf = report && h(DocumentShelf, { key: 'docs', report, currentVersion, request, busy });
-      const previousChat = preview?.handoff;
-      const currentRun = runs?.find(run => !['done', 'stopped'].includes(run.status));
-      const latestResult = currentRun ? null : runs?.find(run => run.status === 'done');
-      const recentRuns = (runs ?? []).filter(run => run.id !== currentRun?.id && run.id !== latestResult?.id);
-      const deliveryStarted = Boolean(runs?.length || report?.documents.prd.found ||
-        report?.documents.design.entries || report?.tasks.length);
-      const canStartDelivery = Boolean(workspace && report && runs && !currentRun && !report.active.length);
-      const showIntake = canStartDelivery && (!deliveryStarted || intakeOpen);
       const hasWorkspaces = Boolean(catalog?.length);
-      return h('div', { className: 'ys' }, h('main', { className: 'ys-content' },
-        h('header', { className: 'ys-top' },
-          h('div', { className: 'ys-brand' }, h(BrandMark, { size: 42 }),
-            h('div', null, h('h1', { 'aria-label': '研序' }, h(BrandWordmark)), h('p', null, '交付工作台'))),
-          h('div', { className: 'ys-workspace' },
-            hasWorkspaces && h('label', { className: 'ys-field' }, h('span', null, '工作区'), h('select', {
-              value: workspace, onChange: selectWorkspace, disabled: busy || addingWorkspace,
-            }, catalog.map(row => h('option', { key: row.id, value: row.id }, row.title)),
-            h('option', { value: addWorkspaceOption }, '添加工作区…'))),
-            canStartDelivery && deliveryStarted && button(intakeOpen ? '收起启动交付' : '启动交付', {
-              disabled: busy, 'aria-expanded': showIntake, 'aria-controls': 'ys-delivery-intake', onClick: () => setIntakeOpen(open => !open),
-            }),
-            workspace && button('交付归档', { disabled: busy, onClick: () => request('deliveryHistory', {}) }),
-            hasWorkspaces && button('刷新', { disabled: busy, onClick: () => setSnapshot(value => value + 1) }))),
-        (workspaceFormOpen || catalog?.length === 0) && h(WorkspaceForm, {
-          modal: hasWorkspaces, path: workspacePath, setPath: setWorkspacePath, busy, adding: addingWorkspace,
-          error: workspaceError, add: addWorkspace, close: closeWorkspaceForm,
-        }),
-        error && !preview && h('p', { className: 'ys-error ys-notice', role: 'alert' }, error),
-        runError && h('p', { className: 'ys-error ys-notice', role: 'alert' }, runError),
-        !catalog && !error && h('p', { className: 'ys-notice', role: 'status' }, '正在读取工作区…'),
-        busy && !report && h('p', { className: 'ys-notice', role: 'status' }, '正在读取交付进度…'),
-        workspace && h(Fragment, null,
-          report && runs && h('div', { id: 'ys-delivery-intake', key: workspace, hidden: !showIntake },
-            h(Intake, { busy: busy || !canStartDelivery, start: startRun, baseline: report.approvals.baseline,
-              hasPrd: report.documents.prd.found, hasDesign: report.documents.design.found, request })),
-          currentRun && h(RunCard, { ...runCardProps, run: currentRun }),
-          latestResult && h(RunCard, { ...runCardProps, run: latestResult }),
-          recentRuns.length > 0 && h('details', { className: 'ys-card ys-run-history' }, h('summary', null, '交付记录'),
-            h('div', { className: 'ys-history-list' }, recentRuns.map(run => h(RunCard, { key: run.id, ...runCardProps, run }))))),
-        report && h(Fragment, null,
-          h('h2', { className: 'ys-manual-title' }, '逐步交付'),
-          h(Overview, { report, currentVersion, delivery, selectedStage, setSelectedStage, busy, request, selectTask, openDiff, openTaskBoard }),
-          h('div', { className: 'ys-board' }, report.tasks.length ? [taskBoard, docShelf] : [docShelf, taskBoard]),
-          report.git.available && h(DiffControls, { diffRef, git: report.git, baseline, setBaseline, busy, request })),
-        preview && h(Preview, { key: preview.action, panel: preview, close: closePreview, selected: checked, setSelected: setChecked, busy, error, prompt,
-          viewVersion: version => request('document', { kind: 'prd', version }), confirm: confirmProjectApproval,
-          getArtifact: getDeliveredFile, saveManifest, showManifest: key => request('delivery', { key }),
-          refresh: preview.action === 'review' ? () => request('review', preview.params, { refreshBoard: true }) : undefined,
-          resume: previousChat ? () => request(preview.action, preview.params, { resume: previousChat }) : undefined,
-          apply: form => request(preview.action, preview.params, { ...form, apply: true }) })));
+      const locked = Boolean(runs?.some(run => !['done', 'stopped'].includes(run.status)));
+      const running = report?.running;
+      const archive = version?.readOnly;
+      return h('div', { className: 'ys' },
+        h('header', { className: 'ys-version-header' }, h('div', { className: 'ys-version-wrap' },
+          h('div', { className: 'ys-brand', role: 'img', 'aria-label': '研序' }, h(BrandMark, { size: 34 }), h(BrandWordmark)),
+          h('label', { className: 'ys-field ys-workspace' }, h('span', null, '工作区'), h('select', {
+            value: workspace || addWorkspaceOption, onChange: selectWorkspace, disabled: !catalog || busy || addingWorkspace,
+          }, catalog?.map(row => h('option', { key: row.id, value: row.id }, row.title)),
+          h('option', { value: addWorkspaceOption }, '添加工作区…'))))),
+        h('main', { className: 'ys-version-wrap' },
+          (workspaceFormOpen || catalog?.length === 0) && h(WorkspaceForm, {
+            modal: hasWorkspaces, path: workspacePath, setPath: setWorkspacePath, busy, adding: addingWorkspace,
+            error: workspaceError, add: addWorkspace, close: closeWorkspaceForm,
+          }),
+          (loadError || error && !modal || runError) && h('p', { className: 'ys-error ys-notice', role: 'alert' }, loadError || error || runError),
+          workspace && !report && !loadError && h('p', { className: 'ys-notice', role: 'status' }, '正在读取 PRD 版本…'),
+          report && h(Fragment, null,
+            h('section', { className: 'ys-version-toolbar', 'aria-label': 'PRD 版本管理' },
+              h('div', { className: 'ys-actions' },
+                h('label', { className: 'ys-field' }, h('span', null, 'PRD 版本'), h('select', {
+                  value: version?.id ?? '', disabled: busy || !version, onChange: event => {
+                    setSelection(event.target.value === report.current ? '' : event.target.value);
+                    setSelectedStage(null);
+                    setReport(null);
+                  },
+                }, report.versions.length ? report.versions.map(item => h('option', { key: item.id, value: item.id },
+                  `${item.id} · ${item.title}${item.id === report.current ? '' : '（历史）'}`)) : h('option', { value: '' }, '暂无版本'))),
+                version && h('span', { 'aria-live': 'polite' }, h(Badge, { status: prdLabels[version.status] }))),
+              h('div', { className: 'ys-actions' },
+                button('＋ 新增 PRD', { disabled: busy || running, onClick: () => show({ kind: 'create' }) }),
+                button('更新 PRD', { disabled: busy || !version || running || archive, onClick: () => show({ kind: 'update' }) }),
+                (version?.status === 'raw' ? primary : button)('整理 PRD', {
+                  disabled: busy || !version || archive || version.status !== 'raw', onClick: () => edit('organize'),
+                }),
+                stage === 0 && version?.status === 'ready' && primary('架构设计 →', { onClick: () => setSelectedStage(1) }))),
+            h(StageNav, { version, stage, choose: setSelectedStage }),
+            h(VersionPage, { version, stage, busy, locked, edit, show, openSession, choose: setSelectedStage }),
+            h('footer', { className: 'ys-version-footer' },
+              button(intakeOpen ? '收起快速实现与旧版记录' : '快速实现与旧版记录', { className: 'ys-quiet', 'aria-expanded': intakeOpen,
+                onClick: () => setIntakeOpen(value => !value) }),
+              intakeOpen && h(Fragment, null,
+                !locked && !running && h(Intake, { busy, start: (_, intake) => startRun('quick', intake) }),
+                runs?.map(run => h(RunCard, { key: run.id, ...runCardProps, run })),
+                legacyManifests.length > 0 && h(VersionList, { title: '旧版交付清单' },
+                  legacyManifests.map(item => h(VersionRow, { key: item.key, id: item.prd ?? '快速实现', title: item.title },
+                    button('查看交付清单', { disabled: busy, onClick: () => showManifest(item.key) }))))))),
+          modal && h(VersionDialog, { key: modal.kind, modal, version, busy, error, close: () => show(null), edit, getDeliveredFile, saveManifest })));
     }
 
     const css = `
@@ -1245,138 +918,131 @@ window.__ModuleLoader__.load({
       }
       .ys .ys-primary { background: var(--ys-accent); border-color: var(--ys-accent); color: #fff; }
       .ys .ys-primary:hover:enabled { background: var(--ys-accent-hover); }
-      .ys-content { width: min(1200px, 100%); margin: auto; padding: 26px clamp(16px, 4%, 44px) 42px; }
-      .ys-top, .ys-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-      .ys-top { margin-bottom: 22px; }
-      .ys-brand, .ys-workspace, .ys-actions { display: flex; align-items: center; gap: 10px; }
-      .ys-brand > svg { flex-shrink: 0; }
-      .ys-brand h1 svg { display: block; }
-      .ys-brand p { font-size: 12px; color: var(--ys-muted); margin-top: 2px; }
-      .ys-workspace { min-width: 0; }
-      .ys-workspace select { width: clamp(145px, 28cqi, 280px); text-overflow: ellipsis; }
-      .ys-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; min-width: 0; }
-      .ys-field > span { color: var(--ys-muted); font-size: 12px; font-weight: 600; }
-      .ys-hero, .ys-card, .ys-notice { border: 1px solid var(--ys-line); border-radius: var(--ys-radius); background: var(--ys-base); }
-      .ys-hero { overflow: hidden; }
-      .ys-hero-body {
-        display: grid; grid-template-columns: minmax(0, 1fr) minmax(128px, 190px); gap: 18px 26px;
-        padding: clamp(19px, 3.8cqi, 32px);
-        background: linear-gradient(108deg, var(--ys-tint), var(--ys-base) 81%);
+      .ys {
+        --ys-version-indigo: #4e528b;
+        --ys-version-indigo-soft: #eeedfa;
+        --ys-version-indigo-surface: #f6f6fd;
+        --ys-version-indigo-line: #dedef4;
       }
-      .ys-focus-heading, .ys-doc-name, .ys-version-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
-      .ys-prd-version {
-        display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px;
-        color: var(--ys-accent-text); background: var(--ys-tint); font-size: 12px; font-weight: 600; white-space: nowrap;
+      @media (prefers-color-scheme: dark) {
+        .ys {
+          --ys-version-indigo: #c2c6ff;
+          --ys-version-indigo-soft: #353957;
+          --ys-version-indigo-surface: #2a2e49;
+          --ys-version-indigo-line: #42476b;
+        }
       }
-      .ys-prd-version strong { font-size: 14px; font-variant-numeric: tabular-nums; }
-      .ys-focus h2 { font-size: clamp(22px, 4cqi, 32px); letter-spacing: -.025em; }
-      .ys-focus-copy { max-width: 52ch; color: var(--ys-muted); margin-top: 8px !important; overflow-wrap: anywhere; }
-      .ys-actions { flex-wrap: wrap; margin-top: 17px; }
-      .ys .ys-git {
-        align-self: center; padding: 6px 0 6px 18px; border-left: 1px solid var(--ys-line);
+      .ys .ys-card, .ys .ys-notice { border: 1px solid var(--ys-line); border-radius: var(--ys-radius); background: var(--ys-base); }
+      .ys .ys-notice { padding: 14px 20px; margin: 12px 0; }
+      .ys .ys-error { color: var(--ys-danger); }
+      .ys .ys-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+      .ys .ys-brand { display: flex; align-items: center; gap: 8px; }
+      .ys .ys-field { display: flex; align-items: center; gap: 9px; min-width: 0; }
+      .ys .ys-field > span { color: var(--ys-muted); font-size: 12px; font-weight: 650; white-space: nowrap; }
+      .ys .ys-workspace select { width: clamp(122px, 26cqi, 240px); }
+      .ys .ys-quiet { background: transparent; border-color: transparent; color: var(--ys-accent-text); }
+      .ys .ys-quiet:hover:enabled { background: var(--ys-soft); border-color: transparent; }
+      .ys .ys-version-wrap { width: min(1120px, calc(100% - 52px)); margin-inline: auto; }
+      .ys .ys-version-header { background: var(--ys-base); border-bottom: 1px solid var(--ys-line); }
+      .ys .ys-version-header > div { min-height: 67px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .ys .ys-version-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-top: 24px; }
+      .ys .ys-version-toolbar button:not(.ys-primary):enabled, .ys .ys-version-notice button:not(.ys-primary):enabled {
+        color: var(--ys-accent-text);
       }
-      .ys-git dt { color: var(--ys-muted); font-size: 12px; }
-      .ys-git dd { font-size: 14px; font-weight: 650; margin: 1px 0 9px; overflow-wrap: anywhere; }
-      .ys-git dd:last-child { margin-bottom: 0; }
-      .ys-steps {
-        list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-        padding: 0; border-top: 1px solid var(--ys-line);
+      .ys .ys-version-toolbar select { max-width: min(300px, 56cqi); }
+      .ys .ys-version-toolbar button, .ys .ys-version-toolbar select { min-height: 42px; }
+      .ys .ys-stage-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 17px 0 33px; }
+      .ys .ys-version-step {
+        display: flex; align-items: center; gap: 9px; min-height: 68px; padding: 9px 12px;
+        text-align: left; border-radius: 11px; background: var(--ys-base);
       }
-      .ys-steps li {
-        min-width: 0; border-right: 1px solid var(--ys-line);
+      .ys .ys-version-step:hover { background: var(--ys-soft); }
+      .ys .ys-version-step[aria-current=step] {
+        background: var(--ys-tint); border-color: #8197e9; box-shadow: inset 0 -2px var(--ys-accent);
       }
-      .ys-steps li:last-child { border-right: 0; }
-      .ys button.ys-step {
-        display: flex; align-items: flex-start; gap: 8px; width: 100%; height: 100%;
-        padding: 13px clamp(10px, 2cqi, 22px); border: 0; border-radius: 0;
-        text-align: left; background: transparent;
+      .ys .ys-version-step strong, .ys .ys-version-step small { display: block; }
+      .ys .ys-stage-marker {
+        display: grid; place-items: center; width: 31px; height: 31px; border-radius: 50%; flex: none;
+        font: 700 12px/1 ui-monospace, monospace;
       }
-      .ys button.ys-step:focus-visible { outline-offset: -2px; }
-      .ys button.ys-step:hover:enabled { background: var(--ys-soft); }
-      .ys button.ys-step[aria-pressed=true] { background: var(--ys-tint); box-shadow: inset 0 -2px var(--ys-accent); }
-      .ys-steps strong, .ys-steps small { display: block; overflow-wrap: anywhere; }
-      .ys-steps small { margin-top: 2px; }
-      .ys-step-dot {
-        display: grid; place-items: center; flex: 0 0 13px; height: 13px; border: 1px solid var(--ys-muted);
-        border-radius: 50%; margin-top: 4px; font-size: 9px; line-height: 1;
+      .ys [data-tone=neutral] { --ys-status-text: var(--ys-muted); --ys-status-fill: var(--ys-soft); }
+      .ys [data-tone=pending] { --ys-status-text: var(--ys-version-indigo); --ys-status-fill: var(--ys-version-indigo-soft); }
+      .ys [data-tone=success] { --ys-status-text: var(--ys-success); --ys-status-fill: color-mix(in srgb, var(--ys-success) 11%, var(--ys-base)); }
+      .ys [data-tone=danger] { --ys-status-text: var(--ys-danger); --ys-status-fill: color-mix(in srgb, var(--ys-danger) 10%, var(--ys-base)); }
+      .ys .ys-version-step small { color: var(--ys-status-text); margin-top: 2px; }
+      .ys .ys-stage-marker, .ys .ys-version-badge { color: var(--ys-status-text); background: var(--ys-status-fill); }
+      .ys .ys-version-badge {
+        display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 20px;
+        font-size: 12px; font-weight: 700; white-space: nowrap;
       }
-      .ys-step-done .ys-step-dot { color: var(--ys-success); border-color: var(--ys-success); }
-      .ys-steps .ys-step-suggestion { color: var(--ys-accent-text); font-weight: 650; }
-      .ys-board { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(255px, 1fr); gap: 16px; align-items: start; margin-top: 16px; }
-      .ys-card { min-width: 0; }
-      .ys-card-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 17px 16px 12px; }
-      .ys-card-header > span { font-size: 12px; }
-      .ys-doc-list, .ys-task-list, .ys-diffs, .ys-scope { list-style: none; padding: 0; margin: 0; }
-      .ys-doc-list > li { border-top: 1px solid var(--ys-line); }
-      .ys-doc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-      .ys .ys-doc {
-        border: 0; border-radius: 0; display: grid; width: 100%; grid-template-columns: minmax(0, 1fr);
-        gap: 3px; text-align: left; align-items: center; padding: 11px 8px 11px 16px; background: transparent;
+      .ys .ys-version-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+      .ys .ys-version-heading {
+        display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 19px;
       }
-      .ys button.ys-doc:hover:enabled { background: var(--ys-soft); }
-      .ys .ys-doc:focus-visible { outline-offset: -3px; }
-      .ys-doc-name { font-weight: 650; }
-      .ys-doc-path { grid-column: 1 / -1; grid-row: 2; color: var(--ys-muted); font-weight: 400; overflow-wrap: anywhere; }
-      .ys-doc-state { justify-self: start; color: var(--ys-muted); font-size: 11px; padding: 2px 6px; border-radius: 5px; background: var(--ys-soft); }
-      .ys-doc-state[data-ready=true] { color: var(--ys-accent-text); background: var(--ys-tint); }
-      .ys-doc-tools { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; max-width: 165px; padding-right: 12px; }
-      .ys .ys-doc-tools button { min-height: 33px; padding: 4px 7px; font-size: 12px; color: var(--ys-accent-text); }
-      .ys .ys-doc-hint { padding: 0 16px 10px; color: var(--ys-muted); font-size: 12px; overflow-wrap: anywhere; }
-      .ys-doc-list .ys-issues, .ys-docs > .ys-issues { margin: 0 16px 10px; }
-      .ys-doc-actions { border-top: 1px solid var(--ys-line); display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; }
-      .ys-doc-actions button { font-size: 12px; min-height: 33px; padding: 5px 8px; }
-      .ys-tasks { container: ys-tasks / inline-size; }
-      .ys-filters { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 12px 12px; }
-      .ys .ys-filters button { min-height: 33px; padding: 4px 8px; font-size: 12px; }
-      .ys-filters button > span { margin-left: 5px; font-variant-numeric: tabular-nums; color: var(--ys-muted); }
-      .ys button[aria-pressed=true] { border-color: var(--ys-accent); background: var(--ys-tint); }
-      .ys-task-layout { display: grid; min-width: 0; padding: 0 12px 12px; gap: 10px; }
-      .ys-task-list { display: grid; gap: 5px; align-content: start; min-width: 0; max-height: min(480px, 58vh); overflow: auto; padding: 3px; }
-      .ys .ys-task {
-        width: 100%; text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto;
-        gap: 4px 8px; align-items: center; padding: 8px 10px;
+      .ys .ys-version-heading h1 { font-size: clamp(27px, 4.2cqi, 36px); letter-spacing: -.04em; }
+      .ys .ys-version-heading p { margin-top: 5px; }
+      .ys .ys-version-columns { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(215px, 1fr); gap: 15px; align-items: start; }
+      .ys .ys-version-columns > * { min-width: 0; }
+      .ys .ys-version-panel-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 16px 19px; border-bottom: 1px solid var(--ys-line);
       }
-      .ys-task strong, .ys-task-owner { overflow-wrap: anywhere; }
-      .ys-task-owner { color: var(--ys-muted); font-weight: 400; font-size: 12px; }
-      .ys-task-id { display: flex; gap: 7px; align-items: baseline; min-width: 0; grid-column: 1 / -1; overflow-wrap: anywhere; }
-      .ys-task-id code { color: var(--ys-muted); }
-      .ys-task .ys-status { grid-column: 2; grid-row: 2 / span 2; white-space: nowrap; }
-      .ys-status { justify-self: end; border-radius: 5px; padding: 2px 6px; background: var(--ys-soft); font-size: 11px; font-weight: 650; }
-      .ys-IN_PROGRESS, .ys-DONE { color: var(--ys-success); background: var(--ys-tint); }
-      .ys-REVIEW { color: var(--ys-ink); background: color-mix(in srgb, #dfac54 20%, var(--ys-base)); }
-      .ys-BLOCKED { color: var(--ys-danger); background: color-mix(in srgb, var(--ys-danger) 10%, var(--ys-base)); }
-      .ys-task-detail { min-width: 0; padding: 11px; border: 1px solid var(--ys-line); border-radius: 9px; }
-      .ys-task-detail > h3 { margin-top: 7px; overflow-wrap: anywhere; }
-      .ys-task-detail > button { margin-top: 10px; }
-      .ys .ys-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 10px; margin: 11px 0; font-size: 12px; }
-      .ys-fields dt { color: var(--ys-muted); }
-      .ys-fields dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-      .ys-task-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-      .ys-task-actions label { display: grid; flex: 1 1 120px; }
-      .ys-task-actions input { width: 100%; }
-      .ys .ys-empty { border-top: 1px solid var(--ys-line); padding: 21px 16px; color: var(--ys-muted); }
-      .ys-empty h3 { color: var(--ys-ink); margin-bottom: 5px; }
-      .ys-diff-controls { margin-top: 16px; }
-      .ys summary { cursor: pointer; overflow-wrap: anywhere; }
-      .ys-diff-controls > summary { padding: 13px 16px; font-weight: 680; }
-      .ys-diff-controls > summary span { font-size: 12px; font-weight: 400; margin-left: 9px; }
-      .ys-diff-form {
-        display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px;
-        border-top: 1px solid var(--ys-line);
+      .ys .ys-version-panel-head p, .ys .ys-version-aside dt { font-size: 12px; }
+      .ys .ys-version-rows, .ys .ys-version-round { list-style: none; padding: 0; margin: 0; }
+      .ys .ys-version-rows > li { padding: 15px 19px; }
+      .ys .ys-version-rows > li + li { border-top: 1px solid var(--ys-line); }
+      .ys .ys-version-row-head { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+      .ys .ys-version-row-head > div { min-width: 0; overflow-wrap: anywhere; }
+      .ys .ys-version-row-head code { display: block; color: var(--ys-muted); margin-bottom: 4px; }
+      .ys .ys-version-copy, .ys .ys-version-source { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .ys .ys-version-copy { margin-top: 6px; }
+      .ys .ys-version-question {
+        margin-top: 12px; padding: 11px; border-radius: 10px; color: var(--ys-version-indigo);
+        background: var(--ys-version-indigo-surface); border: 1px solid var(--ys-version-indigo-line);
       }
-      .ys-diff-form input { width: 190px; max-width: 100%; }
-      .ys-diff-form p { flex-basis: 100%; font-size: 12px; }
-      .ys .ys-notice { padding: 14px 16px; margin-bottom: 12px; }
-      .ys-error { color: var(--ys-danger); overflow-wrap: anywhere; }
-      .ys-issues { padding-left: 18px; margin: 8px 0; color: var(--ys-danger); font-size: 12px; overflow-wrap: anywhere; }
-      .ys-drawer {
-        position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0;
-        width: min(650px, 100%); max-width: 100%; height: 100%; max-height: 100%;
-        border: 0; border-left: 1px solid var(--ys-line);
-        color: var(--ys-ink); background: var(--ys-base);
-        box-shadow: -8px 0 40px #101e2c28;
+      .ys .ys-version-question button, .ys .ys-version-notice button { display: block; margin-top: 9px; }
+      .ys .ys-version-aside, .ys .ys-version-notice { padding: 18px 19px; }
+      .ys .ys-version-aside dl { margin: 5px 0 10px; }
+      .ys .ys-version-aside dl div { padding: 8px 0; border-bottom: 1px solid var(--ys-line); }
+      .ys .ys-version-aside dt { color: var(--ys-muted); }
+      .ys .ys-version-aside dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+      .ys .ys-version-aside .ys-quiet { margin-left: -10px; }
+      .ys .ys-version-aside details, .ys .ys-version-rows details { margin-top: 7px; }
+      .ys .ys-version-round li { padding: 7px 0; overflow-wrap: anywhere; }
+      .ys .ys-version-notice p { margin-top: 5px; }
+      .ys .ys-version-archive { margin-bottom: 10px; }
+      .ys .ys-version-job {
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+        margin-bottom: 12px; padding: 12px 15px; color: var(--ys-status-text); background: var(--ys-status-fill);
       }
-      .ys-drawer::backdrop, .ys-workspace-dialog::backdrop { background: #14234170; }
+      .ys .ys-version-job p { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .ys .ys-version-footer { display: grid; justify-items: start; gap: 9px; padding: 17px 0 27px; }
+      .ys .ys-version-footer .ys-card { width: 100%; }
+      .ys .ys-version-source { padding: 9px 12px; border-radius: 8px; background: var(--ys-soft); font: inherit; }
+      .ys .ys-version-dialog {
+        width: min(540px, calc(100% - 36px)); max-height: calc(100% - 36px); padding: 20px;
+        border: 1px solid var(--ys-line); border-radius: var(--ys-radius); background: var(--ys-base); color: var(--ys-ink);
+      }
+      .ys .ys-version-dialog::backdrop { background: #1b263d72; }
+      .ys .ys-version-dialog label { display: block; margin-top: 10px; }
+      .ys .ys-version-dialog p { margin-top: 5px; }
+      .ys .ys-version-dialog :is(input, textarea) { display: block; width: 100%; margin-top: 4px; }
+      .ys .ys-version-dialog textarea { min-height: 110px; resize: vertical; }
+      .ys .ys-version-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+      .ys details summary { color: var(--ys-accent-text); cursor: pointer; width: fit-content; font-weight: 650; }
+      @container ys-panel (max-width: 670px) {
+        .ys .ys-version-wrap { width: calc(100% - 32px); }
+        .ys .ys-version-columns { grid-template-columns: minmax(0, 1fr); }
+        .ys .ys-stage-nav { margin-bottom: 23px; }
+        .ys .ys-version-step { padding: 7px; gap: 5px; }
+        .ys .ys-stage-marker { width: 25px; height: 25px; }
+      }
+      @container ys-panel (max-width: 470px) {
+        .ys .ys-version-wrap { width: calc(100% - 24px); }
+        .ys .ys-stage-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .ys .ys-version-step { min-height: 52px; padding-inline: 10px; }
+        .ys .ys-version-toolbar { margin-top: 16px; }
+      }
       .ys-workspace-dialog {
         width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0;
         border: 1px solid var(--ys-line); border-radius: var(--ys-radius);
@@ -1385,60 +1051,6 @@ window.__ModuleLoader__.load({
       .ys-workspace-dialog .ys-intake { padding: 20px; gap: 16px; }
       .ys-workspace-dialog .ys-intake-actions { justify-content: flex-end; }
       .ys-workspace-dialog .ys-intake-actions > :first-child { margin-inline-end: auto; }
-      .ys-drawer-layout { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-      .ys-drawer-header, .ys-drawer-footer { display: flex; align-items: center; gap: 10px; padding: 14px clamp(12px, 3cqi, 24px); }
-      .ys-drawer-header { justify-content: space-between; border-bottom: 1px solid var(--ys-line); }
-      .ys-drawer-header p { overflow-wrap: anywhere; font-size: 12px; margin-top: 4px; }
-      .ys-drawer-header button { flex: none; }
-      .ys-drawer-body { overflow: auto; padding: 14px clamp(12px, 3cqi, 24px); overflow-wrap: anywhere; }
-      .ys-drawer-body > :is(p, ul, h3, details) + :is(p, ul, h3, details) { margin-top: 12px; }
-      .ys-drawer-footer { flex-wrap: wrap; border-top: 1px solid var(--ys-line); }
-      .ys-drawer-footer p { flex-basis: 100%; }
-      .ys-doc-form { display: grid; gap: 12px; justify-items: start; }
-      .ys-doc-form input, .ys-doc-form textarea { max-width: 100%; }
-      .ys-doc-form textarea { width: 100%; }
-      .ys-prd-import, .ys-prd-sources, .ys-prd-intake { display: grid; min-width: 0; }
-      .ys-prd-import { gap: 18px; }
-      .ys-prd-import p { font-size: 12px; }
-      .ys-prd-version-summary { display: grid; justify-items: start; gap: 6px; padding: 12px; border-radius: 8px; background: var(--ys-soft); }
-      .ys-prd-modes { min-width: 0; border: 0; margin: 0; padding: 0; }
-      .ys-prd-modes legend { padding: 0; margin-bottom: 8px; font-size: 15px; font-weight: 680; }
-      .ys-prd-mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-      .ys-prd-mode {
-        display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px;
-        padding: 9px; border: 1px solid var(--ys-line); border-radius: 8px; cursor: pointer;
-      }
-      .ys-prd-mode[data-selected=true] { background: var(--ys-soft); border-color: var(--ys-accent); }
-      .ys-prd-mode input { margin: 4px 0 0; accent-color: var(--ys-accent); }
-      .ys-prd-mode small { display: block; margin-top: 3px; }
-      .ys-prd-sources, .ys-prd-intake { gap: 8px; }
-      .ys-prd-drop {
-        display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px;
-        min-height: 88px; padding: 12px; border: 1px dashed var(--ys-accent); border-radius: 8px; background: var(--ys-soft);
-      }
-      .ys-prd-drop[data-dragging=true] { background: var(--ys-tint); border-style: solid; }
-      .ys-source-files { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
-      .ys-source-files li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 8px; background: var(--ys-soft); border-radius: 8px; }
-      .ys .ys-source-files button { flex: none; min-height: 32px; padding: 4px 8px; font-size: 12px; }
-      .ys-prd-intake > span { font-size: 14px; font-weight: 650; }
-      .ys-prd-intake textarea { width: 100%; resize: vertical; }
-      .ys-version-picker { margin-bottom: 12px; }
-      .ys-scope li { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--ys-line); }
-      .ys-scope small { grid-column: 2; }
-      .ys-document, .ys-compare pre {
-        min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2;
-        padding: 12px; background: var(--ys-soft); border-radius: 8px; margin: 0; font-size: 12px;
-      }
-      .ys-diffs { display: grid; gap: 6px; }
-      .ys-diffs li, .ys-change { border: 1px solid var(--ys-line); border-radius: 8px; padding: 8px 10px; }
-      .ys-diffs label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
-      .ys-diffs small { display: block; }
-      .ys-line-diff { display: grid; gap: 4px; margin: 6px 0 0 22px; }
-      .ys-line-diff code:first-child { color: var(--ys-danger); }
-      .ys-line-diff code:last-child { color: var(--ys-success); }
-      .ys-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-      .ys-prompt textarea { width: 100%; margin: 8px 0; }
-      .ys-prompt span { margin-left: 8px; }
       .ys-stage-chat {
         height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr);
         background: var(--dsw-alias-bg-base, #fff); color: var(--dsw-alias-label-primary, #1b263d);
@@ -1448,26 +1060,20 @@ window.__ModuleLoader__.load({
         padding: max(12px, var(--dsh-frame-top-clearance, 0px)) 20px 12px;
         border-bottom: 1px solid var(--dsw-alias-line-normal, #dbe5fa);
       }
+      .ys .ys-run-stages, .ys-run-tasks, .ys-run-files { list-style: none; padding: 0; margin: 0; }
+      .ys .ys-run-stages, .ys-intake-actions, .ys-run-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .ys-approval { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--ys-line); border-radius: 9px; }
+      .ys-check { display: flex; align-items: start; gap: 8px; }
       .ys-stage-chat-header h2 { margin: 0; font-size: 16px; font-weight: 680; }
       .ys-stage-chat-header span { font-size: 12px; color: var(--dsw-alias-label-secondary, #52617b); overflow-wrap: anywhere; }
-      .ys-stage-chat-header button {
-        padding: 5px 10px; border: 1px solid var(--dsw-alias-line-normal, #dbe5fa); border-radius: 8px;
-        background: transparent; color: inherit; font: inherit; cursor: pointer;
-      }
       .ys-stage-chat-header button:hover { background: var(--dsw-alias-bg-hover, #7a89aa1a); }
       .ys-intake, .ys-run { padding: 16px; display: grid; gap: 10px; }
-      .ys-content > :is(#ys-delivery-intake, .ys-run, .ys-intake, .ys-run-history) { margin-bottom: 12px; }
-      .ys .ys-manual-title { margin: 22px 0 10px; }
       .ys-intake-field { display: grid; gap: 4px; min-width: 0; }
       .ys-intake-field textarea { width: 100%; resize: vertical; }
       .ys-run-history > summary { padding: 11px 16px; }
-      .ys-mode-picker, .ys-intake-actions, .ys-run-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .ys-mode-picker button[aria-pressed="true"] { color: var(--ys-accent-text); border-color: var(--ys-focus); background: var(--ys-tint); }
       .ys-run-heading { justify-content: space-between; }
       .ys-run-heading h2, .ys-run-copy { overflow-wrap: anywhere; }
       .ys-run-state { color: var(--ys-accent-text); background: var(--ys-tint); border-radius: 6px; padding: 3px 8px; }
-      .ys .ys-run-stages, .ys-run-tasks, .ys-run-files { list-style: none; padding: 0; margin: 0; }
-      .ys .ys-run-stages { display: flex; flex-wrap: wrap; gap: 6px; }
       .ys-run-stages li { color: var(--ys-muted); background: var(--ys-soft); padding: 3px 8px; border-radius: 5px; font-size: 13px; }
       .ys-run-stages li[aria-current="step"] { color: var(--ys-accent-text); background: var(--ys-tint); font-weight: 700; }
       .ys-run-tasks li { display: flex; align-items: start; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--ys-line); }
@@ -1477,42 +1083,10 @@ window.__ModuleLoader__.load({
       .ys-run-copy { white-space: pre-wrap; }
       .ys-result, .ys-history-list { display: grid; gap: 8px; }
       .ys-result { padding: 12px; background: var(--ys-soft); border-radius: 10px; }
-      .ys-history-list { padding: 0 12px 12px; }
       .ys-run-chat { grid-template-rows: auto auto minmax(0, 1fr); }
-      .ys-chat-progress { height: auto; max-height: 33vh; padding: 8px 16px; }
-      .ys-chat-progress .ys-run { padding: 10px; }
-      @media (max-width: 500px) {
-        .ys-prd-mode-options { grid-template-columns: minmax(0, 1fr); }
-      }
-      @container ys-tasks (min-width: 520px) {
-        .ys-task-layout[data-focused=true] { grid-template-columns: minmax(190px, .9fr) minmax(0, 1.1fr); align-items: start; }
-      }
-      @container ys-tasks (max-width: 519px) {
-        .ys-task-list { max-height: 290px; }
-      }
-      @container ys-panel (max-width: 740px) {
-        .ys-board { grid-template-columns: minmax(0, 1fr); }
-      }
-      @container ys-panel (max-width: 560px) {
-        .ys-top { align-items: flex-start; gap: 10px; flex-direction: column; }
-        .ys-workspace { width: 100%; }
-        .ys-workspace label { flex: 1; }
-        .ys-workspace select { flex: 1; width: 0; }
-        .ys-hero-body { grid-template-columns: minmax(0, 1fr); }
-        .ys .ys-git {
-          display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 10px;
-          border-left: 0; border-top: 1px solid var(--ys-line); padding: 7px 0 0;
-        }
-        .ys-git dd { margin-bottom: 0; }
-        .ys-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .ys-steps li:nth-child(2) { border-right: 0; }
-        .ys-steps li:nth-child(-n+2) { border-bottom: 1px solid var(--ys-line); }
-        .ys-compare { grid-template-columns: minmax(0, 1fr); }
-      }
     `;
 
     function apply(ctx) {
-      const stageSessions = new Map();
       ctx.effect(() => {
         const style = document.createElement('style');
         style.textContent = css;
@@ -1523,7 +1097,7 @@ window.__ModuleLoader__.load({
         () => h(BrandMark, { size: 20 })));
       ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'yansu',
         children: { 'yansu.conversation': { kind: 'single', scope: 'session' } },
-      }, props => h(Panel, { ...props, ctx, stageSessions })));
+      }, props => h(Panel, { ...props, ctx })));
       ctx.slots.inject('yansu.conversation', () => ctx.slots.register({ name: 'yansu.conversation' }, ConversationContent));
     }
     return { inject: ['slots', 'uiWorkspace', 'workspaces', 'sessions', 'conversation'], apply };

@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>研序 · PRD 交付原型</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f6f8ff;
+  --white: #fff;
+  --ink: #1b263d;
+  --muted: #52617b;
+  --line: #dbe5fa;
+  --accent: #3459d1;
+  --accent-hover: #2547b9;
+  --focus: #4d6bfe;
+  --blue-soft: #f2f5ff;
+  --blue-tint: #e9eeff;
+  --blue-border: #8197e9;
+  --green: #196953;
+  --green-soft: #e6f4ee;
+  --indigo: #4e528b;
+  --indigo-soft: #eeedfa;
+  --indigo-surface: #f6f6fd;
+  --indigo-line: #dedef4;
+  --red: #a32934;
+  --red-soft: #feecee;
+  --gray-soft: #edf0f6;
+  --radius: 15px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--paper); font-size: 14px; line-height: 1.55; }
+button, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; color: var(--muted); background: var(--gray-soft); border-color: transparent; }
+button, select, a, summary { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(27px, 4.4vw, 36px); letter-spacing: -.04em; line-height: 1.2; }
+h2 { font-size: 17px; letter-spacing: -.02em; }
+h3 { font-size: 15px; }
+small { font-size: 12px; }
+code, .mono { font: 600 12px/1.5 ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+a { color: var(--accent-hover); }
+[hidden] { display: none !important; }
+.wrap { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
+.top { background: var(--white); border-bottom: 1px solid var(--line); }
+.top .wrap { min-height: 69px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { width: 98px; height: 35px; color: var(--ink); flex: none; }
+.workspace { display: flex; gap: 10px; align-items: center; }
+.workspace label, .field-label { font-size: 12px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+select, .button {
+  min-height: 42px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  font-weight: 650;
+}
+select { padding-right: 29px; width: auto; max-width: 100%; }
+.button { display: inline-flex; gap: 8px; align-items: center; justify-content: center; text-align: center; color: var(--accent-hover); }
+.button:hover:not(:disabled), select:hover:not(:disabled) { border-color: var(--blue-border); background: var(--blue-soft); }
+.primary { color: var(--white); border-color: var(--accent); background: var(--accent); }
+.primary:hover:not(:disabled) { border-color: var(--accent-hover); background: var(--accent-hover); }
+.quiet { background: transparent; border-color: transparent; }
+.quiet:hover:not(:disabled) { border-color: transparent; }
+.toolbar { margin-top: 27px; display: flex; align-items: center; justify-content: space-between; gap: 12px 18px; }
+.toolbar-start, .toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.toolbar-start { min-width: 0; }
+.toolbar-start select { max-width: min(310px, 100%); }
+.toolbar .field-label { margin-right: 3px; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 20px;
+  width: fit-content;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.green { color: var(--green); background: var(--green-soft); }
+.indigo { color: var(--indigo); background: var(--indigo-soft); }
+.red { color: var(--red); background: var(--red-soft); }
+.gray { color: var(--muted); background: var(--gray-soft); }
+.stages {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 19px 0 38px;
+}
+.stage {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 11px;
+  min-width: 0;
+  min-height: 72px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--white);
+}
+.stage:hover { border-color: var(--blue-border); background: var(--blue-soft); }
+.stage[aria-current="step"] { background: var(--blue-tint); border-color: var(--blue-border); box-shadow: inset 0 -2px var(--accent); }
+.stage strong, .stage small { display: block; }
+.stage small { margin-top: 2px; }
+.stage small { background: transparent; }
+.stage-marker {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: none;
+  font: 700 12px/1 ui-monospace, Menlo, monospace;
+}
+.stage[aria-current="step"] .stage-marker.gray { background: var(--white); }
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0 0 21px;
+}
+.heading p { margin-top: 7px; color: var(--muted); }
+.columns { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(235px, 1fr); gap: 16px; align-items: start; }
+.panel { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.panel-head { padding: 17px 20px; display: flex; gap: 10px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.panel-head p { font-size: 12px; color: var(--muted); text-align: right; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { padding: 16px 20px; }
+.list li + li { border-top: 1px solid var(--line); }
+.row { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.row > div { min-width: 0; }
+.row .mono { display: block; margin-bottom: 4px; color: var(--muted); }
+.row p, .body-copy, details p { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
+.question {
+  margin-top: 13px;
+  background: var(--indigo-surface);
+  border: 1px solid var(--indigo-line);
+  color: var(--indigo);
+  border-radius: 10px;
+  padding: 12px;
+}
+.question .button { margin-top: 8px; }
+.context { padding: 19px 20px; }
+.context h2 { margin-bottom: 11px; }
+.context dl { margin: 0 0 13px; }
+.context dl div { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.context dt { font-size: 12px; color: var(--muted); }
+.context dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.context .button { margin-left: -10px; }
+.notice, .empty { padding: 22px; }
+.notice p, .empty p { margin-top: 8px; color: var(--muted); }
+.notice .button, .empty .button { margin-top: 15px; }
+.empty { max-width: 670px; }
+.detail { padding-top: 8px; }
+summary { color: var(--accent-hover); cursor: pointer; width: fit-content; font-weight: 650; }
+.progress { padding: 16px 20px; border-top: 1px solid var(--line); }
+.progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.progress p { color: var(--muted); }
+.transition { margin-bottom: 15px; background: var(--red-soft); border-color: #efc5cb; color: var(--red); }
+.transition strong { display: block; }
+.transition p { margin-top: 4px; }
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 25px;
+  font-size: 12px;
+  color: var(--muted);
+}
+dialog {
+  width: min(550px, calc(100% - 36px));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 23px;
+  color: var(--ink);
+  box-shadow: 0 20px 60px #1b263d3d;
+}
+dialog::backdrop { background: #1b263d72; }
+dialog p { color: var(--muted); margin-top: 6px; }
+dialog textarea, dialog input:not([type="file"]) {
+  width: 100%;
+  border: 1px solid var(--blue-border);
+  border-radius: 8px;
+  margin-top: 6px;
+  padding: 10px;
+  background: var(--white);
+  font: inherit;
+}
+dialog textarea { resize: vertical; min-height: 128px; }
+dialog label { display: block; margin-top: 13px; font-weight: 650; }
+dialog input[type="file"] { max-width: 100%; margin-top: 6px; padding: 8px 0; }
+dialog input[type="file"]::file-selector-button {
+  margin-right: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--accent-hover);
+  font: inherit;
+  cursor: pointer;
+}
+.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 17px; }
+.error-text { color: var(--red); }
+.source { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: var(--paper); padding: 13px; border-radius: 8px; }
+@media (max-width: 900px) {
+  .wrap { width: calc(100% - 44px); }
+  .toolbar { align-items: start; flex-direction: column; }
+}
+@media (max-width: 690px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .stage { padding: 8px; gap: 6px; }
+  .stage-marker { width: 25px; height: 25px; font-size: 11px; }
+  .stages { margin-bottom: 27px; }
+}
+@media (max-width: 485px) {
+  .wrap { width: calc(100% - 28px); }
+  .stages { grid-template-columns: 1fr 1fr; }
+  .stage { min-height: 55px; padding: 8px 11px; }
+  .toolbar { margin-top: 17px; }
+  .toolbar-actions .button { padding-inline: 10px; }
+  .workspace { gap: 6px; }
+  .workspace select { padding-inline: 9px; }
+  .panel-head, .list li, .context { padding-inline: 14px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <svg class="brand" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 183 64" role="img" aria-label="研序" fill="none" stroke="currentColor" stroke-linejoin="round">
+      <svg width="64" height="64" viewBox="0 0 24 24" stroke-width="1.7" stroke-linecap="round">
+        <circle cx="5.5" cy="5.25" r="2.25"/><circle cx="18.5" cy="5.25" r="2.25"/>
+        <path d="M5.5 7.5v2.75L12 14l6.5-3.75V7.5M12 14v2.5"/>
+        <rect x="9.5" y="16.5" width="5" height="5" rx="0.9"/>
+      </svg>
+      <g stroke-width="3.7">
+        <path transform="translate(80 10)" d="M2 6h18M11 6C10.2 14.2 7.1 20.1 1.4 25.5M7.6 39.8V22.4h10.1v14.2H7.6M23 6h21M21 21h25M29 6v13.5c0 10.9-2.1 17.5-8.4 22.7M39 6v36.4"/>
+        <path transform="translate(135 10)" d="m23.2 1.6 4.2 6.1M45.6 10.2H8.9v14.6c0 7.7-2 13.1-6.6 18.2M15.8 17.7h24.6l-12 9.1M21.8 22.8l7.8 6M12.5 29h32l-5.6 6.7M28.7 29v10.2c0 2.4-1.3 3.8-3.6 3.8h-6"/>
+      </g>
+    </svg>
+    <div class="workspace">
+      <label for="workspace">工作区</label>
+      <select id="workspace">
+        <option value="orders">订单运营台</option>
+        <option value="blank">空白工作区</option>
+      </select>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <section class="toolbar" aria-label="PRD 版本管理">
+    <div class="toolbar-start">
+      <label class="field-label" for="version">PRD 版本</label>
+      <select id="version"></select>
+      <span id="prd-status" aria-live="polite"></span>
+    </div>
+    <div class="toolbar-actions" id="version-actions"></div>
+  </section>
+  <nav class="stages" id="stages" aria-label="交付阶段"></nav>
+  <section id="page" aria-labelledby="stage-heading"></section>
+</main>
+<footer class="wrap footer">
+  <span>交互原型 · 示例资料与运行结果</span>
+  <a href="yansu-delivery-flow.md">使用流程与产品说明 ↗</a>
+</footer>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<script>
+const stages = ['需求接入', '架构设计', '任务编排', '开发与验收'];
+const workspaceSelect = document.querySelector('#workspace');
+const versionSelect = document.querySelector('#version');
+const prdStatus = document.querySelector('#prd-status');
+const versionActions = document.querySelector('#version-actions');
+const navigation = document.querySelector('#stages');
+const page = document.querySelector('#page');
+const dialog = document.querySelector('#dialog');
+
+const sample = {
+  id: 'v1.3', title: '订单批量导出', sourceName: '订单批量导出.md',
+  source: '# 订单批量导出\n\n## 导出范围与上限\n导出应遵循当前筛选条件。单次最多可导出多少条待确认。\n\n## CSV 字段与编码\n文件包含订单号、支付状态、实付金额与下单时间，使用 UTF-8 BOM。\n\n## 限制导出权限\n仅具有订单导出权限的成员可导出，其他成员直接访问接口时返回 403。',
+  requirements: [
+    { id: 'REQ-001', title: '导出范围与上限', description: '导出结果与当前列表筛选条件一致。', question: '单次最多允许导出多少条订单？', suggested: '单次最多导出 5,000 条订单，超限时提示缩小筛选范围。', criterion: '',
+      exampleEvidence: '4,999 条和 5,000 条均成功导出。5,001 条时提示缩小筛选范围，未生成文件。' },
+    { id: 'REQ-002', title: 'CSV 字段与编码', description: '导出的 CSV 可直接用表格软件打开。', criterion: '包含订单号、支付状态、实付金额、下单时间，中文显示正常。',
+      exampleEvidence: 'CSV 含约定的四列，在表格软件中打开后中文表头与内容显示正常。' },
+    { id: 'REQ-003', title: '限制导出权限', description: '只有具备订单导出权限的成员可以导出。', criterion: '无权限成员看不到导出入口，直接请求接口返回 403。',
+      exampleEvidence: '无权限账号的订单页未显示导出入口，直接请求导出接口返回 HTTP 403。' },
+  ],
+  design: null, tasks: null, run: 'idle',
+};
+const previous = {
+  id: 'v1.2', title: '订单列表筛选', sourceName: '订单列表筛选.md',
+  source: '# 订单列表筛选\n\n## 按支付状态筛选\n选择「已支付」后，列表只展示已支付订单。',
+  requirements: [{ id: 'REQ-001', title: '按支付状态筛选', description: '列表支持按支付状态查询订单。', criterion: '选择「已支付」后，列表只展示已支付订单。',
+    exampleEvidence: '选择「已支付」后，混合状态的 8 条订单只返回其中 3 条已支付订单。' }],
+  design: 'approved', tasks: ['TASK-001'], run: 'pass',
+};
+const workspaces = { orders: [sample, previous], blank: [] };
+const selectedVersions = { orders: sample.id, blank: null };
+let stage = 0;
+let lastTrigger;
+
+const versions = () => workspaces[workspaceSelect.value];
+const selectedVersion = () => versions().find(item => item.id === selectedVersions[workspaceSelect.value]);
+const historical = version => Boolean(version && version !== versions()[0]);
+const unresolved = version => version.requirements?.filter(row => !row.criterion) ?? [];
+const ready = version => Boolean(version.requirements?.length && !unresolved(version).length);
+const accepted = version => version.run === 'pass';
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]);
+}
+
+function badge(label, color) {
+  return `<span class="badge ${color}">${label}</span>`;
+}
+
+function button(label, action, options = {}) {
+  const { kind = '', disabled = false, index } = options;
+  return `<button type="button" class="button ${kind}" data-action="${action}" ${index === undefined ? '' : `data-index="${index}"`} ${disabled ? 'disabled' : ''}>${label}</button>`;
+}
+
+function prdState(version) {
+  if (!version.requirements) return ['待整理', 'red'];
+  if (!ready(version)) return ['待确认', 'indigo'];
+  return ['就绪', 'green'];
+}
+
+function stageStates(version) {
+  const waiting = ['未开始', 'gray'];
+  if (!version) return stages.map(() => waiting);
+  return [
+    ready(version) ? ['已完成', 'green'] : prdState(version),
+    version.design === 'approved' ? ['已完成', 'green']
+      : version.design === 'draft' ? ['待确认', 'indigo']
+      : ready(version) ? ['可开始', 'gray'] : waiting,
+    version.tasks ? ['已完成', 'green'] : version.design === 'approved' ? ['可开始', 'gray'] : waiting,
+    ({ running: ['开发中', 'indigo'], verifying: ['验收中', 'indigo'], failed: ['验收未通过', 'red'], pass: ['已完成', 'green'] })[version.run]
+      ?? (version.tasks ? ['可开始', 'gray'] : waiting),
+  ];
+}
+
+function nextStage(version) {
+  if (!version || !ready(version)) return 0;
+  if (version.design !== 'approved') return 1;
+  if (!version.tasks) return 2;
+  return 3;
+}
+
+function render() {
+  const version = selectedVersion();
+  const locked = historical(version);
+  versionSelect.innerHTML = versions().map(item =>
+    `<option value="${item.id}">${item.id} · ${escapeHtml(item.title)}${historical(item) ? '（历史）' : ''}</option>`).join('')
+    || '<option>暂无版本</option>';
+  versionSelect.disabled = !version;
+  if (version) versionSelect.value = version.id;
+  prdStatus.innerHTML = version ? badge(...prdState(version)) : '';
+  const busy = versions()[0]?.active;
+  versionActions.innerHTML = [
+    button('＋ 新增 PRD', 'new', { disabled: busy }),
+    button('更新 PRD', 'update', { disabled: !version || locked || busy }),
+    button('整理 PRD', 'organize', { kind: version && !version.requirements ? 'primary' : '', disabled: !version || locked || Boolean(version.requirements) }),
+    ...(version && ready(version) && stage === 0
+      ? [button('架构设计 →', 'stage', { kind: 'primary', index: 1 })] : []),
+  ].join('');
+  navigation.innerHTML = stageStates(version).map(([status, color], index) =>
+    `<button type="button" class="stage" data-action="stage" data-index="${index}" ${stage === index ? 'aria-current="step"' : ''}>
+      <span class="stage-marker ${color}" aria-hidden="true">${color === 'green' ? '✓' : '0' + (index + 1)}</span>
+      <span><strong>${stages[index]}</strong><small class="${color}">${status}</small></span>
+    </button>`).join('');
+  page.innerHTML = [requirementsPage, designPage, planningPage, deliveryPage][stage](version, locked);
+}
+
+function heading(title, description, action = '') {
+  return `<div class="heading"><div><h1 id="stage-heading" tabindex="-1">${title}</h1><p>${description}</p></div>${action}</div>`;
+}
+
+function notice(title, description, action = '') {
+  return `<div class="panel notice"><h2>${title}</h2><p>${description}</p>${action}</div>`;
+}
+
+function list(title, meta, rows) {
+  return `<section class="panel"><div class="panel-head"><h2>${title}</h2><p>${meta}</p></div><ul class="list">${rows}</ul></section>`;
+}
+
+function context(title, fields, extra = '') {
+  return `<aside class="panel context"><h2>${title}</h2>
+    <dl>${fields.map(([name, value]) => `<div><dt>${name}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>${extra}
+  </aside>`;
+}
+
+function requirementsPage(version, locked) {
+  if (!version) {
+    return heading(stages[0], '先为这个工作区接入一版 PRD。')
+      + notice('这个工作区还没有 PRD', '上传 Markdown 或粘贴需求说明，研序会按版本保存。', button('新增 PRD', 'new', { kind: 'primary' }));
+  }
+  const description = locked ? '正在查看归档时的需求与验收标准。' : '整理需求与验收标准，把需要决策的问题留给你。';
+  const header = heading(stages[0], description);
+  const overview = context('版本资料', [
+    ['PRD', `${version.id} · ${version.title}`],
+    ['来源', version.sourceName],
+    ['版本范围', locked ? '历史版本 · 只读' : '当前版本'],
+  ], button('查看原始 PRD ↗', 'source', { kind: 'quiet' }));
+  if (!version.requirements) {
+    return header + `<div class="columns">${notice('PRD 已接入，等待整理', '整理会提取需求条目及验收标准，并标出需要你确认的问题。')}${overview}</div>`;
+  }
+  const pending = unresolved(version);
+  const rows = version.requirements.map((row, index) =>
+    `<li><div class="row"><div><span class="mono">${row.id}</span><h3>${escapeHtml(row.title)}</h3>
+        <p>${escapeHtml(row.description)}</p></div>${row.criterion ? badge('已确认', 'green') : badge('待确认', 'indigo')}</div>
+      ${row.criterion ? `<details class="detail"><summary>验收标准</summary><p>${escapeHtml(row.criterion)}</p></details>`
+        : `<div class="question"><strong>${escapeHtml(row.question)}</strong>
+          ${row.suggested ? `<p>建议 ${escapeHtml(row.suggested)}</p>` : ''}
+          ${locked ? '' : button('确认这条需求', 'confirm', { kind: row === pending[0] ? 'primary' : '', index })}</div>`}</li>`).join('');
+  return header + `<div class="columns">${list('需求清单', `已确认 ${version.requirements.length - pending.length}/${version.requirements.length} · 待确认 ${pending.length}`, rows)}${overview}</div>`;
+}
+
+function designPage(version, locked) {
+  const head = heading(stages[1], '把已确认需求落实到技术方案，并确认交付边界。',
+    version?.design === 'approved' ? button('任务编排 →', 'stage', { kind: 'primary', index: 2 }) : '');
+  if (!version || !ready(version)) {
+    return head + notice('等待需求就绪', '整理并确认本版 PRD 的需求与验收标准后，可以开始设计。', button('回到需求接入', 'stage', { index: 0 }));
+  }
+  if (!version.design) {
+    return head + notice('本版尚无技术方案', '生成方案后，核对涉及的模块、兼容性与验收方式。',
+      locked ? '' : button('生成技术方案', 'draft-design', { kind: 'primary' }));
+  }
+  const rows = version.requirements.map((row, index) => {
+    const approach = version === sample ? [
+      '复用列表查询的筛选条件，服务端检查导出条数，超限时返回可操作的提示。',
+      '集中维护列顺序与字段映射，使用 UTF-8 BOM 输出 CSV。',
+      '复用工作区的订单权限规则，在入口与导出接口同时校验权限。',
+    ][index] : version === previous ? '由订单查询接口按支付状态过滤，前端同步请求参数。'
+      : '定位受影响的模块，覆盖正常路径、边界条件与兼容行为。';
+    return `<li><div class="row"><div><span class="mono">DES-${String(index + 1).padStart(3, '0')} · ${row.id}</span>
+      <h3>${escapeHtml(row.title)}</h3><p>${escapeHtml(approach)}</p></div></div>
+      <details class="detail"><summary>关联验收标准</summary><p>${escapeHtml(row.criterion)}</p></details></li>`;
+  }).join('');
+  const controls = version.design === 'draft' && !locked ? button('确认技术方案', 'approve-design', { kind: 'primary' }) : '';
+  return head + `<div class="columns">${list('技术方案', `${version.requirements.length} 项设计`, rows)}
+    ${context('设计确认', [['覆盖范围', `已关联 ${version.requirements.length} 条需求`], ['状态', version.design === 'approved' ? '已确认' : '等待负责人确认']], controls)}
+  </div>`;
+}
+
+function planningPage(version, locked) {
+  const head = heading(stages[2], '检查任务能否按依赖执行，以及每项任务对应的需求。',
+    version?.tasks ? button('开发与验收 →', 'stage', { kind: 'primary', index: 3 }) : '');
+  if (version?.design !== 'approved') {
+    return head + notice('等待设计确认', '确认本版技术方案后，才能生成任务清单。', button('回到架构设计', 'stage', { index: 1 }));
+  }
+  if (!version.tasks) {
+    return head + notice('本版尚无任务', '研序会把确认过的设计拆为可执行的任务，并关联验收标准。',
+      locked ? '' : button('生成任务清单', 'plan', { kind: 'primary' }));
+  }
+  const rows = version.requirements.map((row, index) =>
+    `<li><div class="row"><div><span class="mono">${version.tasks[index]} · ${row.id}</span>
+      <h3>${escapeHtml(row.title)}</h3><p>验收标准 · ${escapeHtml(row.criterion)}</p>
+      <p>${version === sample && index === 1 ? '依赖 TASK-001' : '无前置任务'}</p></div></div></li>`).join('');
+  return head + `<div class="columns">${list('任务清单', `${version.tasks.length} 项任务`, rows)}
+    ${context('编排结果', [['需求覆盖', `${version.requirements.length}/${version.requirements.length} 条`], ['执行顺序', '先执行前置任务，再推进依赖任务']])}
+  </div>`;
+}
+
+function deliveryPage(version, locked) {
+  const head = heading(stages[3], '实现完成后，研序逐条对照本版 PRD 验收。',
+    version?.tasks && !locked && version.run === 'idle' ? button('开始开发', 'deliver', { kind: 'primary' }) : '');
+  if (!version?.tasks) {
+    return head + notice('等待任务编排', '生成任务清单后即可开始开发。', button('回到任务编排', 'stage', { index: 2 }));
+  }
+  const reportReady = accepted(version) || version.run === 'failed';
+  const rows = version.requirements.map((row, index) => {
+    const failed = version.run === 'failed' && index === 0;
+    const example = row.suggested && row.criterion !== row.suggested ? '' : row.exampleEvidence;
+    const evidence = failed ? version.firstFailure : `模拟结果 · ${example || '验收项通过。'}`;
+    const status = reportReady ? (failed ? badge('未通过', 'red') : badge('已通过', 'green'))
+      : version.run === 'verifying' ? badge('验收中', 'indigo')
+      : version.run === 'running' && index < version.completedTasks ? badge('已实现', 'green')
+      : version.run === 'running' && index === version.completedTasks ? badge('实现中', 'indigo') : badge('待开发', 'gray');
+    return `<li><div class="row"><div><span class="mono">${row.id} · ${version.tasks[index]}</span>
+      <h3>${escapeHtml(row.title)}</h3><p>${escapeHtml(row.criterion)}</p></div>${status}</div>
+      ${reportReady ? `<details class="detail" ${failed ? 'open' : ''}><summary>验收证据</summary><p>${evidence}</p></details>` : ''}</li>`;
+  }).join('');
+  const progress = version.run === 'running' || version.run === 'verifying'
+    ? `<div class="progress" aria-live="polite"><p>${version.run === 'running' ? version.firstFailure ? '正在修复首轮未通过项…' : `已实现 ${version.completedTasks}/${version.tasks.length} 项` : '实现完成，正在按 PRD 验收…'}</p>
+      <progress aria-label="任务实现进度" max="${version.tasks.length}" value="${version.completedTasks}"></progress></div>` : '';
+  const meta = accepted(version) ? `${version.requirements.length}/${version.requirements.length} 项通过`
+    : version.run === 'failed' ? '1 项未通过' : `${version.requirements.length} 项验收`;
+  const records = list('PRD 验收清单', meta, rows);
+  const evidencePanel = context('运行记录', [
+    ['验收依据', `${version.id} · ${version.title}`],
+    ['交付状态', accepted(version) ? '已通过 · 自动结项'
+      : version.run === 'failed' ? '首轮未通过 · 等待自动修复'
+      : version.run === 'verifying' ? '自动验收中'
+      : version.run === 'running' ? '开发中' : '待开始'],
+  ], version.firstFailure ? `<details class="detail"><summary>首轮未通过记录</summary><p>${version.firstFailure}</p></details>` : '');
+  const repairNotice = version.run === 'failed' ? `<div class="question transition" role="status"><strong>首轮验收未通过</strong><p>研序会修复问题并自动复验。</p></div>` : '';
+  return head + repairNotice + `<div class="columns"><div>${records}${progress}</div>${evidencePanel}</div>`;
+}
+
+function showDialog(title, content, label, handleSubmit) {
+  lastTrigger = document.activeElement;
+  dialog.innerHTML = `<form><h2 id="dialog-title">${title}</h2>${content}
+    <p class="error-text" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" class="button" data-close>${label ? '取消' : '关闭'}</button>
+    ${label ? `<button type="submit" class="button primary">${label}</button>` : ''}</div></form>`;
+  dialog.querySelector('[data-close]').onclick = () => dialog.close();
+  dialog.querySelector('form').onsubmit = async event => {
+    event.preventDefault();
+    if (!handleSubmit) return;
+    const error = dialog.querySelector('.error-text');
+    const submit = dialog.querySelector('[type="submit"]');
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      const result = await handleSubmit(new FormData(event.currentTarget));
+      dialog.close();
+      render();
+      if (result) page.querySelector('h1').focus();
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  dialog.showModal();
+}
+
+dialog.addEventListener('close', () => {
+  if (lastTrigger?.isConnected) lastTrigger.focus();
+});
+
+function openImport(version, updating) {
+  const next = versions()[0]?.id.split('.').map(part => Number(part.replace('v', ''))) ?? [1, 0];
+  const id = `v${next[0]}.${next[1] + 1}`;
+  showDialog(updating ? '更新 PRD' : '新增 PRD', `
+    <p>${updating ? `用调整后的完整正文建立 ${id}，归档 ${version.id}。` : `上传或粘贴需求正文，将建立 ${id}。`}</p>
+    <label for="prd-title">版本名称</label>
+    <input id="prd-title" name="title" maxlength="48" placeholder="例如：订单批量导出" value="${updating ? escapeHtml(version.title) : ''}" required>
+    <label for="prd-file">上传 PRD（.md 或 .txt）</label>
+    <input id="prd-file" type="file" name="file" accept=".md,.txt">
+    <label for="prd-text">PRD 正文</label>
+    <textarea id="prd-text" name="text" maxlength="50000" placeholder="可用「## 需求名称」拆分需求，用「验收标准：」标记通过条件。">${updating ? escapeHtml(version.source) : ''}</textarea>`,
+    '保存版本', data => {
+      const title = data.get('title').trim();
+      const source = data.get('text').replace(/\r\n?/g, '\n').trim();
+      if (!title || !source) throw new Error('请填写版本名称，并上传或粘贴 PRD 正文。');
+      if (updating && source === version.source) throw new Error('正文没有变化。修改后再保存新版本。');
+      versions().unshift({
+        id, title, source, sourceName: dialog.querySelector('#prd-file').files[0]?.name || '粘贴的 PRD',
+        requirements: null, design: null, tasks: null, run: 'idle',
+      });
+      selectedVersions[workspaceSelect.value] = id;
+      stage = 0;
+      return true;
+    });
+  const input = dialog.querySelector('#prd-file');
+  const error = dialog.querySelector('.error-text');
+  const submit = dialog.querySelector('[type="submit"]');
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      if (!/\.(md|txt)$/i.test(file.name) || file.size > 160000) throw new Error('请选择较小的 .md 或 .txt 文件。');
+      const content = (await file.text()).trim();
+      if (!content || content.length > 50000) throw new Error('正文须为 1 至 50,000 个字符。');
+      dialog.querySelector('#prd-text').value = content;
+      const title = dialog.querySelector('#prd-title');
+      if (!title.value.trim()) title.value = file.name.replace(/\.(md|txt)$/i, '').slice(0, 48);
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+      input.value = '';
+    } finally {
+      submit.disabled = false;
+    }
+  };
+}
+
+function organize(version) {
+  const sections = version.source.match(/^#{2,3}\s+[^\n]+(?:\n(?!#{2,3}\s)[^\n]*)*/gm);
+  version.requirements = (sections ?? [version.source]).map((section, index) => {
+    const match = section.match(/^#{2,3}\s+([^\n]+)/);
+    const body = (match ? section.slice(match[0].length) : section).trim();
+    const criterion = body.match(/^(?:[-*]\s*)?验收标准\s*[：:]\s*(.+)$/m);
+    return {
+      id: `REQ-${String(index + 1).padStart(3, '0')}`,
+      title: match?.[1].trim() || version.title,
+      description: body.replace(criterion?.[0] ?? /$^/, '').trim() || '来自本版 PRD。',
+      criterion: criterion?.[1].trim() ?? '',
+      question: '这条需求满足什么条件才算通过？',
+    };
+  });
+  stage = 0;
+}
+
+async function deliver(version) {
+  version.active = true;
+  version.run = 'running';
+  version.completedTasks = 0;
+  render();
+  const update = () => { if (selectedVersion() === version && stage === 3) render(); };
+  const wait = duration => new Promise(resolve => setTimeout(resolve, duration));
+  while (version.completedTasks < version.tasks.length) {
+    await wait(420);
+    version.completedTasks += 1;
+    update();
+  }
+  version.run = 'verifying';
+  update();
+  await wait(1050);
+  if (version === sample) {
+    version.firstFailure = version.requirements[0].criterion === version.requirements[0].suggested
+      ? '模拟结果 · 超过 5,000 条时仍生成了文件，未提示缩小筛选范围。'
+      : '模拟结果 · 导出范围的边界行为未满足已确认的验收标准。';
+    version.run = 'failed';
+    update();
+    await wait(2400);
+    version.run = 'running';
+    update();
+    await wait(950);
+    version.run = 'verifying';
+    update();
+    await wait(1050);
+  }
+  version.run = 'pass';
+  version.active = false;
+  if (versions().includes(version)) render();
+}
+
+function jump(index) {
+  stage = index;
+  render();
+  page.querySelector('h1').focus();
+}
+
+workspaceSelect.addEventListener('change', () => {
+  stage = nextStage(selectedVersion());
+  render();
+});
+versionSelect.addEventListener('change', () => {
+  selectedVersions[workspaceSelect.value] = versionSelect.value;
+  stage = nextStage(selectedVersion());
+  render();
+});
+document.querySelector('main').addEventListener('click', event => {
+  const control = event.target.closest('button[data-action]');
+  if (!control || control.disabled) return;
+  const version = selectedVersion();
+  const { action, index } = control.dataset;
+  switch (action) {
+    case 'stage': jump(Number(index)); break;
+    case 'new': openImport(version, false); break;
+    case 'update': openImport(version, true); break;
+    case 'organize': organize(version); jump(0); break;
+    case 'source':
+      showDialog('原始 PRD', `<p>${escapeHtml(version.sourceName)}</p><pre class="source">${escapeHtml(version.source)}</pre>`);
+      break;
+    case 'confirm': {
+      const requirement = version.requirements[Number(index)];
+      showDialog('确认需求', `
+        <p>${requirement.id} · ${escapeHtml(requirement.title)}</p>
+        <label for="criterion">验收标准</label>
+        <textarea id="criterion" name="criterion" required maxlength="1000">${escapeHtml(requirement.suggested)}</textarea>
+      `, '确认需求', data => {
+        const criterion = data.get('criterion').trim();
+        if (!criterion) throw new Error('请填写明确的验收标准。');
+        requirement.criterion = criterion;
+        return true;
+      });
+      break;
+    }
+    case 'draft-design': version.design = 'draft'; jump(1); break;
+    case 'approve-design': version.design = 'approved'; jump(1); break;
+    case 'plan':
+      version.tasks = version.requirements.map((_, index) => `TASK-${String(index + 1).padStart(3, '0')}`);
+      jump(2);
+      break;
+    case 'deliver': deliver(version); break;
+  }
+});
+render();
+</script>
+</body>
+</html>

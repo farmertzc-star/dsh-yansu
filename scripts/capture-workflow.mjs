@@ -1,53 +1,91 @@
+import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-
-import { verifyAutomatic } from './verify-automatic-delivery.mjs';
+import { startLocalModel } from './verify-automatic-delivery.mjs';
 
 const { chromium } = await import(process.env.YANSU_PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.YANSU_PLAYWRIGHT_MODULE).href : 'playwright');
-
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const binary = process.env.YANSU_DSH_BIN ?? (process.platform === 'darwin'
   ? '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' : 'dsh');
 const scratch = await realpath(await mkdtemp(resolve(tmpdir(), 'yansu-capture-')));
 const screenshots = resolve(scratch, 'screenshots');
-const env = { ...process.env, DSH_HOME: resolve(scratch, 'harness'), DSH_TELEMETRY_MODE: 'DISABLED', DSH_PERMISSION_MODE: 'read-only' };
-let child;
+const workspacePath = resolve(scratch, '订单导出示例');
+const env = { ...process.env, DSH_HOME: resolve(scratch, 'harness'), DSH_TELEMETRY_MODE: 'DISABLED',
+  DSH_PERMISSION_MODE: 'workspace-write', YANSU_TEST_MODEL_KEY: 'local-test-only' };
+const model = await startLocalModel();
+let host;
 let browser;
+
 try {
   const run = (command, args) => execFileSync(command, args, { cwd: repo, env, encoding: 'utf8' });
   await mkdir(screenshots);
+  await cp(resolve(repo, 'examples/order-export'), workspacePath, { recursive: true });
+  const prdPath = resolve(workspacePath, 'docs/PRD.md');
+  const original = await readFile(prdPath, 'utf8');
+  const pending = original.replace('状态：APPROVED\n- 来源：requirements/download-policy', '状态：待确认\n- 来源：requirements/download-policy');
+  const upload = resolve(scratch, '订单导出 PRD.md');
+  await writeFile(upload, pending);
+  await rm(prdPath);
+  await rm(resolve(workspacePath, 'docs/DESIGN.md'));
+  await rm(resolve(workspacePath, 'docs/TASKS.md'));
   const [packed] = JSON.parse(run('npm', ['pack', '--ignore-scripts', '--pack-destination', scratch, '--cache', resolve(scratch, 'npm-cache'), '--json']));
   run(binary, ['--profile', 'captures', '--from-default-profile', 'web', '--dump-config']);
   run(binary, [
     'plugin', '--profile', 'captures', 'add', resolve(scratch, packed.filename),
     '--offline', '--ignore-scripts', '--store-dir', resolve(scratch, 'pnpm'),
   ]);
-  child = spawn(binary, ['--profile', 'captures', '--host', '127.0.0.1', '--port', '0', '--no-open'], {
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const patch = resolve(scratch, 'local-model.yml');
+  await writeFile(patch, `- id: agent-default-model
+  config:
+    provider: yansu-local
+    model: local-delivery
+- id: llm-pi-ai
+  config:
+    providers:
+      yansu-local:
+        displayName: Local delivery fixture
+        apiKeyEnv: YANSU_TEST_MODEL_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:${model.port}/v1
+        models:
+          - id: local-delivery
+            name: Local delivery fixture
+            contextWindow: 32768
+            maxTokens: 4096
+`);
+  host = spawn(binary, ['--profile', 'captures', '--patch', patch, '--host', '127.0.0.1', '--port', '0', '--no-open'], {
+    env, stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let output = '';
+  const diagnostics = () => output.replace(/([?&]token=)[^\s]+/g, '$1[redacted]').slice(-4500);
+  host.stderr.on('data', part => { output += part.toString(); });
   const origin = await new Promise((done, reject) => {
-    let buffer = '';
-    const timeout = setTimeout(() => reject(new Error('Harness startup timeout')), 10000);
-    child.stdout.on('data', data => {
-      buffer += data.toString();
-      const url = /^dsh web:\s+(https?:\/\/\S+)/m.exec(buffer)?.[1];
+    const timeout = setTimeout(() => reject(new Error('Harness startup timeout: ' + diagnostics())), 14000);
+    host.stdout.on('data', part => {
+      output += part.toString();
+      const url = /^dsh web:\s+(https?:\/\/\S+)/m.exec(output)?.[1];
       if (url) { clearTimeout(timeout); done(url); }
     });
-    child.on('exit', code => { clearTimeout(timeout); reject(new Error('Harness exited with status ' + code)); });
+    host.on('exit', code => { clearTimeout(timeout); reject(new Error('Harness exited with status ' + code + '\n' + diagnostics())); });
   });
   browser = await chromium.launch({ channel: process.env.YANSU_CHROME_CHANNEL ?? 'chrome', headless: true });
-  const page = await browser.newPage({ viewport: { width: 1472, height: 1000 }, locale: 'zh-CN', deviceScaleFactor: 1 });
-  page.setDefaultTimeout(10000);
-  page.on('pageerror', error => console.log('Page error: ' + error.message));
+  const page = await browser.newPage({ viewport: { width: 1472, height: 1080 }, locale: 'zh-CN', deviceScaleFactor: 1 });
+  page.setDefaultTimeout(18000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const button = (name, scope = page) => scope.getByRole('button', { name, exact: true });
+  const heading = name => page.getByRole('heading', { name, exact: true });
+  const stage = number => page.getByRole('navigation', { name: '交付阶段' }).getByRole('button').nth(number);
+  const screenshot = name => page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled' });
+  const dialog = page.getByRole('dialog');
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
   const previewNotice = page.getByText('继续', { exact: true });
   try {
-    await previewNotice.waitFor({ state: 'visible', timeout: 4500 });
+    await previewNotice.waitFor({ state: 'visible', timeout: 3500 });
     await previewNotice.click();
     await previewNotice.waitFor({ state: 'hidden' });
   } catch (error) {
@@ -55,124 +93,95 @@ try {
   }
   const loginNotice = page.getByText('开始使用', { exact: true });
   try {
-    await loginNotice.waitFor({ state: 'visible', timeout: 4500 });
+    await loginNotice.waitFor({ state: 'visible', timeout: 3500 });
     const closeLogin = loginNotice.locator('..').getByRole('button').first();
     if (await closeLogin.count()) await closeLogin.click();
-    else await page.getByRole('button', { name: '关闭', exact: true }).first().click();
+    else await button('关闭').first().click();
     await loginNotice.waitFor({ state: 'hidden' });
   } catch (error) {
     if (await loginNotice.isVisible()) throw error;
   }
-  await page.getByRole('button', { name: '研序', exact: true }).click();
-  await page.getByRole('heading', { name: '研序', exact: true }).waitFor();
-  const screenshot = name => page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled' });
-  const project = resolve(scratch, '订单导出示例');
-  await cp(resolve(repo, 'examples/order-export'), project, { recursive: true });
-  const originalPrd = await readFile(resolve(project, 'docs/PRD.md'), 'utf8');
-  const originalTasks = await readFile(resolve(project, 'docs/TASKS.md'), 'utf8');
-  const originalDesign = await readFile(resolve(project, 'docs/DESIGN.md'), 'utf8');
-  await rm(resolve(project, 'docs/PRD.md'));
-  await rm(resolve(project, 'docs/TASKS.md'));
-  await rm(resolve(project, 'docs/DESIGN.md'));
-  const y = page.locator('.ys-content');
-  const buttons = (name, scope = y) => scope.getByRole('button', { name, exact: true });
-  const show = (name, scope = y) => buttons(name, scope).first().click();
-  if (!await y.getByRole('heading', { name: '添加工作区', exact: true }).isVisible()) {
-    await y.getByRole('combobox').first().selectOption('__yansu_add_workspace__');
+  try {
+    await button('研序').click();
+    await page.locator('.ys-version-header select:enabled').waitFor();
+    if (!(await heading('添加工作区').isVisible())) {
+      await page.getByRole('combobox', { name: '工作区' }).selectOption('__yansu_add_workspace__');
+    }
+    await page.getByRole('textbox', { name: '本机目录' }).fill(workspacePath);
+    await button('添加目录').click();
+    await heading('这个工作区还没有 PRD').waitFor();
+    await button('＋ 新增 PRD').click();
+    await dialog.locator('input[type=file]').setInputFiles(upload);
+    const field = dialog.getByRole('textbox', { name: 'PRD 正文' });
+    await page.waitForFunction(el => el.value.includes('REQ-002'), await field.elementHandle());
+    await screenshot('prd-import');
+    await button('保存版本', dialog).click();
+    await page.getByText('PRD 已接入，等待整理', { exact: true }).waitFor();
+    await screenshot('requirements-intake');
+    await button('整理 PRD').click();
+    await button('确认这条需求').waitFor();
+    await screenshot('workbench-overview');
+    assert.equal(await button('架构设计 →').count(), 0);
+    assert.doesNotMatch(await page.locator('.ys').first().innerText(), /任务差分|当前提交|工作区类型/);
+    await button('确认这条需求').click();
+    await button('确认需求', dialog).click();
+    await button('架构设计 →').click();
+    await button('生成技术方案').click();
+    await button('确认技术方案').waitFor();
+    await screenshot('architecture-design');
+    assert.equal(await heading('需求清单').count(), 0);
+    await button('确认技术方案').click();
+    await button('任务编排 →').click();
+    await button('生成任务清单').click();
+    await button('开发与验收 →').waitFor();
+    await screenshot('task-planning');
+    await button('开发与验收 →').click();
+    await button('开始开发').click();
+    await page.getByText('第 1 轮验收', { exact: true }).waitFor();
+    await screenshot('development-review');
+    await page.getByText('已通过 · 自动结项', { exact: true }).waitFor();
+    await page.getByText('第 2 轮验收', { exact: true }).waitFor();
+    await screenshot('automatic-acceptance');
+    const saved = JSON.parse(await readFile(resolve(workspacePath, '.yansu/delivery.json'), 'utf8'));
+    const accepted = saved.versions[0];
+    assert.equal(accepted.job, null);
+    assert.equal(accepted.rounds[0].checks[0].result, 'FAIL');
+    assert.equal(accepted.rounds[0].checks[0].command.exitCode, 1);
+    assert.notEqual(accepted.rounds[0].sessionId, accepted.rounds[1].sessionId);
+    assert.ok(accepted.rounds[1].checks.every(check => check.result === 'PASS' && check.command.exitCode === 0));
+    assert.ok(model.calls.some(call => call.phase === 'repair'));
+    await stage(0).click();
+    await button('更新 PRD').click();
+    await field.fill(original + '\n\n## REQ-003 保存筛选器\n');
+    await button('保存版本', dialog).click();
+    const select = page.getByRole('combobox', { name: 'PRD 版本' });
+    await select.getByRole('option', { name: /v2/ }).waitFor({ state: 'attached' });
+    await select.selectOption('v1');
+    await page.getByText('正在查看历史版本', { exact: true }).waitFor();
+    assert.equal(await button('更新 PRD').isDisabled(), true);
+    await page.getByText('已通过 · 自动结项', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 820, height: 1050 });
+    assert.ok(await page.locator('.ys').first().evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    console.error('Harness output:', diagnostics());
+    console.error('Browser errors:', errors);
+    console.error('Visible UI:', (await page.locator('body').innerText().catch(() => '')).slice(-2500));
+    console.error('Local model calls:', model.calls);
+    throw error;
   }
-  const form = page.getByRole('textbox', { name: '本机目录' });
-  await form.fill(project);
-  await page.getByRole('button', { name: '添加目录', exact: true }).click();
-  await y.getByRole('heading', { name: '启动交付', exact: true }).waitFor();
-  await buttons('导入需求资料').waitFor();
-  await screenshot('requirements-intake');
-
-  await show('导入需求资料');
-  let dialog = page.getByRole('dialog');
-  await dialog.getByRole('heading', { name: '导入 PRD', exact: true }).waitFor();
-  await dialog.locator('input[type=file]').setInputFiles(['export-rules.md', 'download-policy.md'].map(name => resolve(project, 'requirements', name)));
-  await screenshot('prd-import');
-  await show('关闭', dialog);
-
-  await writeFile(resolve(project, 'docs/PRD.md'), originalPrd);
-  await show('刷新');
-  await y.getByRole('button', { name: '审阅并确认 PRD', exact: true }).waitFor();
-  await show('审阅并确认 PRD');
-  dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox', { name: '确认人' }).fill('林岚 · 产品负责人');
-  await show('确认当前 PRD', dialog);
-  await dialog.getByText('PRD 已确认', { exact: true }).waitFor();
-  await show('关闭', dialog);
-  await writeFile(resolve(project, 'docs/DESIGN.md'), originalDesign.replaceAll('状态：APPROVED', '状态：DRAFT'));
-  await show('刷新');
-  await show('审阅并确认设计');
-  dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox', { name: '确认人' }).fill('陈明 · 技术负责人');
-  await screenshot('architecture-design');
-  await show('确认此设计', dialog);
-  await dialog.getByText('已确认 · 陈明 · 技术负责人').first().waitFor();
-  await show('确认此设计', dialog);
-  await dialog.getByText('已确认 · 陈明 · 技术负责人').nth(1).waitFor();
-  await show('关闭', dialog);
-
-  await show('启动交付');
-  await buttons('按此 PRD 一键交付').waitFor();
-  await screenshot('one-click-delivery');
-  await show('收起启动交付');
-
-  await show('编排任务');
-  dialog = page.getByRole('dialog');
-  await dialog.getByRole('heading', { name: '编排任务', exact: true }).waitFor();
-  await screenshot('task-planning');
-  await show('关闭', dialog);
-
-  await writeFile(resolve(project, 'docs/TASKS.md'),
-    originalTasks.replace('状态：TODO', '状态：REVIEW').replace('负责人：待分配', '负责人：Agent · 实施'));
-  const { openProject, checkReview, prepareReviewRecord } = await import('../lib/flow.js');
-  const taskId = 'TASK-001';
-  const model = await openProject(project);
-  const review = await checkReview(model, { taskId });
-  if (!review.canReview) throw new Error(review.problems.join(' '));
-  const testOutput = execFileSync(process.execPath, ['--test'], { cwd: project, encoding: 'utf8' });
-  if (!/# pass 3/.test(testOutput)) throw new Error('Example tests did not pass');
-  const proposal = await prepareReviewRecord(model, {
-    taskId, expected: review.token, expectedReview: review.reviewToken,
-    testResult: 'PASS', verdict: 'PASS', evidence: '样例 npm test，3 项通过（边界、非法日期和权限检查）。', openIssues: 0,
-  }, 'QA-示例');
-  await mkdir(resolve(project, 'docs/reviews'), { recursive: true });
-  await writeFile(resolve(project, proposal.path), proposal.markdown);
-  await show('刷新');
-  await y.getByRole('button', { name: '检查验收', exact: true }).first().waitFor();
-  await show('检查验收');
-  dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox', { name: '结项负责人' }).fill('林岚 · 产品负责人');
-  await screenshot('development-review');
-  await show('确认结项并归档', dialog);
-  await dialog.getByRole('heading', { name: '交付清单', exact: true }).waitFor();
-  await screenshot('delivery-manifest');
-  const [manifest] = await Promise.all([
-    page.waitForEvent('download'), dialog.getByRole('button', { name: '下载交付清单' }).click(),
-  ]);
-  if (manifest.suggestedFilename() !== 'delivery.json') throw new Error('unexpected delivery manifest filename');
-  const saved = JSON.parse(await readFile(await manifest.path(), 'utf8'));
-  if (saved.contract.requirements.length !== 2 || saved.evidence.verdict !== 'PASS') throw new Error('invalid manifest');
-  const [prdFile] = await Promise.all([
-    page.waitForEvent('download'), dialog.getByRole('button', { name: '下载已确认 PRD' }).click(),
-  ]);
-  if (await readFile(await prdFile.path(), 'utf8') !== originalPrd) throw new Error('PRD snapshot changed');
-  await show('关闭', dialog);
-  await screenshot('workbench-overview');
-  await verifyAutomatic(page, project);
   await cp(screenshots, resolve(repo, 'docs/images/workflow'), { recursive: true });
-  console.log('通过实际 Harness 界面检查审批、结项和下载，并更新 8 张截图。');
+  console.log('已用实装 Harness 验证 PRD 整理、四阶段切换、真实测试失败与自动复验，并生成 7 张截图。');
 } finally {
   await browser?.close();
-  if (child && child.exitCode === null && child.signalCode === null) {
-    const finished = new Promise(done => child.once('exit', done));
-    child.kill('SIGTERM');
-    const timeout = setTimeout(() => child.kill('SIGKILL'), 1500);
+  if (host && host.exitCode === null && host.signalCode === null) {
+    const finished = new Promise(done => host.once('exit', done));
+    host.kill('SIGTERM');
+    const timeout = setTimeout(() => host.kill('SIGKILL'), 1500);
     await finished;
     clearTimeout(timeout);
   }
-  await rm(scratch, { recursive: true, force: true });
+  model.stop();
+  if (process.env.YANSU_KEEP_TEST_DATA) console.log('Isolated test files:', scratch);
+  else await rm(scratch, { recursive: true, force: true });
 }

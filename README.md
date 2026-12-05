@@ -1,93 +1,81 @@
-# 研序 · 轻量研发交付
+# 研序 · 按 PRD 版本交付
 
-研序是 DeepSeek Harness 的工作区插件。把完整需求资料整理为一份 PRD，确认版本后交给 Agent 实现，最后根据验证证据验收并归档成果。普通目录和 Git 仓库都可以作为工作区。
+研序是 DeepSeek Harness 的研发交付插件。选定工作区和 PRD 版本后，可以依次整理需求、确认技术方案、编排任务和开发。实现完成后，研序在独立会话中按本版 PRD 逐条验收，记录预期、实际结果与证据。普通目录和 Git 仓库均可使用。
 
-![研序交付工作台](docs/images/workflow/workbench-overview.png)
+![研序工作台顶部为 Logo 和工作区，下方依次为 PRD 版本、状态和四阶段导航](docs/images/workflow/workbench-overview.png)
 
 ## 安装
 
-研序 **0.3.0** 适配 DeepSeek Harness **0.2.2-rc.5**。在 Harness 的「插件 → 添加插件」中输入 dsh-yansu@0.3.0，完成安装并启用。侧栏打开「研序」，添加或选择本机工作区。
+本版 `0.4.0` 对应 DeepSeek Harness `0.2.2-rc.5`。先退出已运行的 Harness，再安装或升级。
 
-如果插件详情里的来源为 GitHub，可先卸载旧插件，再从 npm 安装。工程文档、审批和交付记录保存在工作区中。
+### macOS Desktop
 
-### macOS 命令行
-
-退出 Harness 后安装，随后重新打开应用。
-
-~~~sh
+```sh
 '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' \
-  plugin --profile desktop add dsh-yansu@0.3.0
-~~~
+  plugin --profile desktop add dsh-yansu@0.4.0
+```
 
-### Web 配置
+重新打开应用，从侧栏选择「研序」。通过工作区下拉框的「添加工作区…」登记本机目录。可以在 Harness 的插件页面禁用或卸载研序。
 
-新建一个独立配置。--from-default-profile 会重置同名配置，请替换成一个新名称。
+### Web profile
 
-~~~sh
+```sh
 dsh --profile yansu-dev --from-default-profile web --dump-config
-dsh plugin --profile yansu-dev add dsh-yansu@0.3.0
+dsh plugin --profile yansu-dev add dsh-yansu@0.4.0
 dsh --profile yansu-dev
-~~~
+```
 
-## 从需求资料到交付
+`--from-default-profile` 会重置同名 profile。已有自定义 profile 时，沿用其名称安装插件，省略第一条命令。
 
-| 方式 | 适用范围 | 从哪里开始 |
-| --- | --- | --- |
-| PRD 一键交付 | 范围与验收条件已确认，适合连续推进 | 导入资料并确认当前 PRD，选择「按此 PRD 一键交付」。 |
-| 逐步交付 | 共享契约、权限、数据或发布影响需要负责人分阶段确认 | 使用同一份 PRD，从「架构设计」开始，逐步确认设计、任务及验收。 |
-| 快速实现 | 目标明确的小改动或独立文件 | 在「快速实现」输入目标和验收条件，完成后核对候选及验证证据。 |
+## 使用
 
-### 整理并确认 PRD
+### 1. 需求接入
 
-1. 在「需求接入」导入文件或粘贴原始说明。Agent 在对话内整理需求来源、稳定 REQ ID 和验收条件，并预览文档变更。项目负责人在对话中确认补丁后，回到工作台打开 PRD。
-2. 输入确认人并选择「确认当前 PRD」。研序记录版本、内容摘要和确认人。一键交付要求本轮需求都已明确，并且标为「风险：需设计确认」的条目已关联确认设计；逐步交付可以先处理已经明确的条目。
-3. 更新资料时，可选择「补充」「替换」或「新版本」。相同内容无需升版。保存变更后重新确认 PRD，涉及的设计需重新确认。已有项目可直接审阅并确认现有 PRD。
+选定工作区，从 PRD 栏使用「新增 PRD」。上传 Markdown 或纯文本，也可以直接粘贴内容。修改现有 PRD 时，使用「更新 PRD」提交完整修订稿。研序建立新版本，上一版保留只读记录。版本下拉框可切换历史。
 
-<details>
-<summary>需求接入和资料导入截图</summary>
+![新增 PRD 对话框，支持填写版本名、上传文件和编辑正文](docs/images/workflow/prd-import.png)
 
-![需求接入](docs/images/workflow/requirements-intake.png)
-![导入需求资料](docs/images/workflow/prd-import.png)
+刚保存的版本显示红色「待整理」。点击「整理 PRD」可提取需求条目、沿用已有需求 ID，并标记缺少验收标准或明确待确认的需求。出现蓝紫色「待确认」时，只需处理有问题的条目。每条有效需求的验收标准明确后，状态变为绿色「就绪」，PRD 栏出现「架构设计」入口。
 
-</details>
+![新导入的 PRD 显示待整理，页面提示尚未提取需求](docs/images/workflow/requirements-intake.png)
 
-### 实现、验证和验收
+### 2. 架构设计
 
-**一键交付**从已确认的 PRD 开始。工作台显示设计、关联需求的任务和验证候选。Agent 先登记候选及验证命令，再用 Harness 执行测试。实际命令失败时可修复并重新验证。适合人工检查的成果会明确标记为人工验收。负责人核对证据及未关闭问题后，选择「确认验收并交付」。暂停和继续会沿用原会话。PRD 变更后需要从新基线启动。
+点击「生成技术方案」，研序在工作区读取相关代码并按需求生成方案。核对范围、兼容性和验证方式后点击「确认技术方案」。也可以重新生成方案。只有已确认的方案才能进入任务编排。
 
-**逐步交付**先审阅设计文档并在工作台确认设计，然后编排带需求、设计、依赖、目标文件和验收标准的任务。选中任务并通过执行预检后打开开发会话。开发完成时将任务推进到 REVIEW，由独立会话运行必要验证，通过 yansu_review_record 生成审核记录。在「验收检查」核对结果并选择「确认结项并归档」，研序复检候选、生成清单，并更新任务状态。已写为 DONE 的旧任务可以重新检查验收并补充归档。
+![架构设计页面展示需求与技术设计的关联，以及确认技术方案操作](docs/images/workflow/architecture-design.png)
 
-<details>
-<summary>一键启动、技术设计、任务编排和验收截图</summary>
+### 3. 任务编排
 
-![从已确认的 PRD 启动一键交付](docs/images/workflow/one-click-delivery.png)
-![技术设计确认](docs/images/workflow/architecture-design.png)
-![任务编排](docs/images/workflow/task-planning.png)
-![审核结果与结项](docs/images/workflow/development-review.png)
+点击「生成任务清单」。检查任务覆盖、验收标准和前置依赖，然后进入「开发与验收」。各阶段导航显示完成、处理中、待确认或未开始等状态。切换导航只显示当前阶段的内容。
 
-</details>
+![任务编排页面展示任务对应的需求、验收标准和依赖](docs/images/workflow/task-planning.png)
 
-### 获取交付物
+### 4. 开发与验收
 
-「交付归档」可以查看以往的验收清单。清单记录 PRD 版本与摘要，并提供当时确认的 PRD 副本。清单还包括关联需求、验证证据、候选文件和有校验值的制品。Git 工作区的清单还会记录基准提交和本地变更。归档的制品从工作区的 .yansu 中下载，工作区当前文件被修改后仍可以取回已验收制品。单个可下载成果上限为 16 MiB。
+点击「开始开发」后，研序按依赖安排任务和记录会话。开发结束会自动启动独立验收会话，在同一版 PRD 的验收清单中记录每项结果。命令型证据可绑定到 Harness 里实际执行的前台 Bash 调用及退出码。
 
-![交付清单与下载](docs/images/workflow/delivery-manifest.png)
+首轮存在失败且具备验证条件时，研序尝试修复并自动复验。无法验证或复验仍失败时，页面保留证据并显示「需要处理」。补齐条件或说明后，可以继续执行。
 
-## 工程文档
+![验收未通过时保留失败证据，并进入修复阶段](docs/images/workflow/development-review.png)
 
-默认使用 AGENTS.md、docs/PRD.md、docs/DESIGN.md、docs/TASKS.md 和 docs/reviews/。已有文档可以沿用，在 AGENTS.md 里用 PRD、DESIGN、TASKS 和 Reviews 字段配置路径。需求、设计和任务支持带字段的 Markdown 标题块及表格。
+本版所有必验项通过后自动结项。用户可展开每轮证据，或打开对应验收会话检查细节。无需填写执行者、复制候选摘要或手动验收结项。
 
-- **PRD** 用 REQ-001 等稳定标识，并写出来源、业务约束和可核验的验收标准。历史版本位于 PRD.md.versions/。
-- **DESIGN** 用 DES-001 等稳定标识，关联 REQ，并记录接口、数据约束、兼容性、验证和回滚。设计对其关联的需求版本作确认。
-- **TASKS** 记录 TASK ID、REQ 与 DES、优先级、负责人、依赖、目标文件、验收标准和状态。前置任务需有交付归档。Git 工作区可用「任务差分」查看影响，已交付任务的后续变化可以建立关联任务。
-- **Reviews** 记录每轮候选摘要、审核者、测试证据、PASS/FAIL、未关闭 P0/P1 和适用时的发布交接。涉及上线时，记下制品、目标环境、迁移、验证、监控和回滚。
+![独立复验通过后自动结项，保留首轮及复验记录](docs/images/workflow/automatic-acceptance.png)
 
-试运行可使用 [订单 CSV 导出示例](examples/order-export/README.md)。样例包含两份原始资料、PRD、设计、任务和可运行测试。
+## 版本记录与旧项目
 
-## 开发与版本发布
+- 新版的 PRD 原文、需求、技术设计、任务状态和验收轮次记录在工作区的 `.yansu/delivery.json`。进入历史版本只读取该版本的记录。当前版本执行中会锁定升版入口。
+- 已有 Markdown PRD（如 `docs/PRD.md`）及其 `.versions/` 归档可直接读取。旧稿只有可确认的需求资料时，界面保留其原文和需求状态。已有归档清单仍可在页脚的「快速实现与旧版记录」中查看和下载。
+- 零散的小改动可从页脚使用「快速实现」。以前的快速实现和一键交付记录、会话及归档文件继续可用。按版本自动验收适用于上面的新版 PRD 流程。
+- 权限由 Harness 管理。执行中的工具权限请求可在对应会话处理。环境、权限或必要证据缺失时，研序会停在未验证或需要处理的状态。
 
-运行 npm test 验证项目流程与示例。发布前用 npm run check:release -- <上一版 Git 提交> 核对版本、README 和每张截图，用 npm pack --dry-run 检查安装包中的 README、示例和截图。每次提升 package.json 的版本，都需要同步更新 README 的安装版本与工作流说明，并用该版本实际运行的 Harness 界面替换 README 的截图。测试与安装验证通过后，把同一版本发布到 npm，并核对 registry 的版本。
+[交互原型与产品说明](design/yansu-delivery-flow.md) · [订单导出示例](examples/order-export)
 
-安装兼容的 Harness、Chrome 和 Playwright 后，可以运行 node scripts/capture-workflow.mjs 复现截图和界面检查。脚本使用临时配置和订单导出样例，实际核对 PRD 确认、设计确认、结项和下载，并离线复验一键交付的测试失败、修复和归档流程。Playwright 安装在外部时，可用 YANSU_PLAYWRIGHT_MODULE 指定该包的入口文件。
+## 开发与验证
 
-欢迎在 [Issues](https://github.com/farmertzc-star/dsh-yansu/issues) 记录实际团队使用时的交接卡点、返工原因和需求。修复和示例可以通过 [Pull Requests](https://github.com/farmertzc-star/dsh-yansu/pulls) 提交。
+`npm test` 运行后端和示例项目测试，`npm run check:release` 校验安装版本和 README 截图，`npm pack` 生成安装包。
+
+安装 Harness 和 Playwright 后，可以运行 `node scripts/capture-workflow.mjs`。脚本使用隔离的本地 Harness 和离线模型夹具，运行真实的示例测试，验证首轮失败后的修复与复验，并生成本文截图。可用 `YANSU_DSH_BIN` 和 `YANSU_PLAYWRIGHT_MODULE` 指定本地 CLI 与 Playwright 的位置。
+
+欢迎在 [Issues](https://github.com/farmertzc-star/dsh-yansu/issues) 分享使用体验，或在 [Pull Requests](https://github.com/farmertzc-star/dsh-yansu/pulls) 提交改进。

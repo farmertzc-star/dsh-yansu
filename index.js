@@ -2,18 +2,28 @@ import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepsee
 import { checkReview, openProject, overview, preparation, prepareReviewRecord, sealTask, startTask, taskDiff } from './lib/flow.js';
 import { documentPreview, draft, initialization, prdImport } from './lib/handoff.js';
 import { approveRun, createRunStore, readArtifact, reportProgress, runLifecycle, runPrompt } from './lib/runs.js';
+import { busyJob, createDeliveryStore, deliveryCandidate, deliveryPrompt, editDelivery, endDeliveryTurn,
+  reportDelivery, viewDelivery } from './lib/versioned-delivery.js';
+import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { contains, digest, ProjectError } from './lib/workspace.js';
 import { confirmApproval, formalBaseline } from './lib/approvals.js';
 import { commandEvidence, readReceipt, readSavedArtifact, recentDeliveries, recordHandoff, recordReceipt } from './lib/delivery.js';
 
 export const name = 'yansu';
-export const inject = ['tools', 'workspaceRegistry', 'workingDirectory', 'webServer', 'connection', 'agents'];
+export const inject = ['tools', 'workspaceRegistry', 'workingDirectory', 'webServer', 'connection', 'agents', 'sessionController'];
 const preparationActions = ['requirements', 'design', 'plan'];
 const actions = ['overview', 'initialize', 'importPrd', 'revisePrd', 'rules', ...preparationActions, 'diff', 'start', 'review'];
 const taskId = /^TASK-\d+$/;
-const writes = new Set(['runStart', 'runControl', 'runApprove', 'confirmApproval', 'sealTask', 'saveHandoff']);
+const writes = new Set(['deliveryEdit', 'runStart', 'runControl', 'runApprove', 'confirmApproval', 'sealTask', 'saveHandoff']);
 const runControls = new Set(['pause', 'resume', 'stop', 'sendFailed']);
+
+const dispatchActions = new Set(['design', 'plan', 'develop', 'retry']);
+const itemList = properties => ({
+  type: 'array', items: { type: 'object', additionalProperties: false, properties },
+});
+const string = { type: 'string', required: true };
+const strings = { type: 'array', items: { type: 'string' }, required: true };
 
 async function run(path, input, signal) {
   const project = await openProject(path, signal);
@@ -67,8 +77,53 @@ function fromQuery(url) {
 export function apply(ctx) {
   const assignments = new Map();
   const runs = createRunStore();
+  const deliveries = createDeliveryStore();
+  const dispatching = new Set();
   const developmentKey = (task, session) => digest([task, session]);
-  const activeAgent = id => ctx.agents.get(id)?.status === 'running';
+  const activeAgent = id => (id && ctx.agents.get(id))?.status === 'running';
+  async function guardDelivery(path) {
+    const data = await deliveries.load(path);
+    const job = data.versions[0]?.job;
+    if (busyJob(job) || activeAgent(job?.sessionId)) throw new ProjectError('当前 PRD 版本正在执行交付。', 409);
+  }
+
+  async function dispatchDelivery(workspace, version) {
+    const job = version?.job;
+    if (!job || job.status !== 'dispatching' || job.sessionId || dispatching.has(job.id)) return;
+    dispatching.add(job.id);
+    try {
+      const candidate = job.phase === 'verify' ? await deliveryCandidate(workspace.path, version) : undefined;
+      const { sessionId } = await ctx.sessionController.create({ workspaceId: workspace.id });
+      const data = await deliveries.change(workspace.path, ({ versions: [current] }) => {
+        const target = current?.job;
+        if (target?.id !== job.id || target.status !== 'dispatching' || target.sessionId) return false;
+        target.sessionId = sessionId;
+        target.sessions = [...target.sessions, { phase: target.phase, id: sessionId }].slice(-30);
+        target.candidate = candidate;
+        target.updatedAt = Date.now();
+        return true;
+      });
+      if (data.versions[0]?.job?.id !== job.id || data.versions[0].job.sessionId !== sessionId) return;
+      const result = await ctx.sessionController.prompt({
+        requestId: randomUUID(), sessionId, mode: 'queue',
+        content: [{ type: 'text', text: deliveryPrompt(data.versions[0]) }],
+      }, new AbortController().signal);
+      if (!result.accepted) throw new ProjectError('Harness 未接受交付会话。');
+    } catch (error) {
+      await deliveries.change(workspace.path, ({ versions: [current] }) => {
+        if (current?.job?.id !== job.id || current.job.status !== 'dispatching') return false;
+        current.job.status = 'waiting';
+        current.job.reason = `无法启动会话：${String(error.message ?? error).slice(0, 500)}`;
+        return true;
+      });
+    } finally {
+      dispatching.delete(job.id);
+    }
+  }
+
+  function queueDelivery(workspace, version) {
+    dispatchDelivery(workspace, version).catch(error => ctx.logger('yansu').warn('启动版本会话失败', error));
+  }
   async function sessionWorkspace(exec) {
     if (!exec.agent) throw new ToolContextUnavailableError('研序需要当前工作区会话。');
     const session = exec.agent.session;
@@ -88,6 +143,31 @@ export function apply(ctx) {
     if (!['turn/start', 'turn/end'].includes(event.type)) return;
     const workspace = ctx.workspaceRegistry.list().find(item => item.sessionIds.includes(session.id));
     if (!workspace) return;
+    deliveries.change(workspace.path, async ({ versions: [current] }) => {
+      const job = current?.job;
+      if (!job || job.sessionId !== session.id) return false;
+      if (event.type === 'turn/end') {
+        if (job.phase === 'verify' && job.status === 'submitted') {
+          try {
+            if (job.candidate !== await deliveryCandidate(workspace.path, current)) {
+              throw new ProjectError('提交验收结果后候选实现发生变化，请复验。');
+            }
+          } catch (error) {
+            job.status = 'waiting';
+            job.reason = String(error.message ?? error).slice(0, 500);
+            return true;
+          }
+        }
+        return endDeliveryTurn(current, session.id);
+      }
+      if (job.status !== 'dispatching') return false;
+      job.status = 'running';
+      job.startedAtSeq = session.seq;
+      job.updatedAt = Date.now();
+      return true;
+    }).then(data => {
+      if (event.type === 'turn/end') queueDelivery(workspace, data.versions[0]);
+    }).catch(error => ctx.logger('yansu').warn('更新版本执行状态失败', error));
     runs.session(workspace.path, session.id, run => {
       if (event.type === 'turn/start' && ['pausing', 'paused', 'stopped'].includes(run.status)) {
         ctx.agents.get(session.id)?.cancel({ kind: 'user' }, { keepInbox: false });
@@ -96,6 +176,42 @@ export function apply(ctx) {
     }).catch(error => ctx.logger('yansu').warn('更新交付运行失败', error));
   });
   ctx.on('session/disposed', release);
+
+  ctx.tools.register(defineTool({
+    name: 'yansu_delivery_progress',
+    description: 'Submit a versioned 研序 delivery result. Accepts only the assigned phase session. Verification requires actual evidence for every active PRD requirement.',
+    parameters: {
+      runId: string,
+      action: { type: 'string', required: true, enum: ['design', 'plan', 'startTask', 'finishTask', 'implemented', 'verified', 'block'] },
+      detail: { type: 'string', description: 'Specific question or reason when blocked' },
+      task: { type: 'integer', description: 'Current task number' },
+      designs: itemList({ requirement: string, detail: string }),
+      tasks: itemList({
+        title: string, acceptance: string, requirements: strings, files: strings,
+        dependencies: { type: 'array', items: { type: 'integer' }, required: true },
+      }),
+      files: { type: 'array', items: { type: 'string' }, description: 'Actual changed files for implemented' },
+      checks: itemList({
+        requirement: string, result: { ...string, enum: ['PASS', 'FAIL', 'UNVERIFIED'] },
+        actual: string, evidence: string, command: { type: 'string' },
+      }),
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    async execute(input, exec) {
+      const { workspace, session } = await sessionWorkspace(exec);
+      try {
+        await deliveries.change(workspace.path, ({ versions: [version] }) => {
+          exec.signal?.throwIfAborted();
+          const commandFor = command => commandEvidence(session, { command }, version.job.startedAtSeq ?? 0, workspace.path);
+          return reportDelivery(workspace.path, version, session.id, input, exec.signal, commandFor);
+        });
+        return '已记录。请结束当前阶段；研序会按交付状态推进。';
+      } catch (error) {
+        if (error instanceof ProjectError) throw new ToolArgsError([error.message]);
+        throw error;
+      }
+    },
+  }));
 
   ctx.tools.register(defineTool({
     name: 'yansu_workflow',
@@ -116,6 +232,7 @@ export function apply(ctx) {
         const result = await run(workspace.path, input, exec.signal);
         if (input.action === 'start' && input.expected && result.ready) {
           await runs.withoutActiveRun(workspace.path, async () => {
+            await guardDelivery(workspace.path);
             const assignment = assignments.get(workspace.id);
             if (assignment && (assignment.session !== session || assignment.taskId !== input.taskId)) {
               throw new ProjectError(`当前工作区正在分派 ${assignment.taskId}，请等待该会话结束后刷新。`, 409);
@@ -229,6 +346,38 @@ export function apply(ctx) {
         }
         const workspace = ctx.workspaceRegistry.get(url.searchParams.get('workspace'));
         if (!workspace) throw new ProjectError('请先选择已注册的 DSH 工作区。', 404);
+        if (action === 'versionDelivery') {
+          let data = await deliveries.load(workspace.path);
+          const job = data.versions[0]?.job;
+          const inactive = current => current && current.id === job.id && !dispatching.has(current.id) &&
+            busyJob(current) && !activeAgent(current.sessionId) && Date.now() - current.updatedAt > 60_000;
+          if (job && inactive(job)) data = await deliveries.change(workspace.path, ({ versions: [current] }) => {
+            if (!inactive(current?.job)) return false;
+            current.job.status = 'waiting';
+            current.job.reason = '上次执行已中断，请继续本阶段。';
+            return true;
+          });
+          return send(res, 200, viewDelivery(data, url.searchParams.get('version')));
+        }
+        if (action === 'deliveryEdit') {
+          const input = await readInput(req);
+          let data;
+          const edit = async () => {
+            data = await deliveries.change(workspace.path, draft => {
+              abort.signal.throwIfAborted();
+              if (activeAgent(draft.versions[0]?.job?.sessionId)) throw new ProjectError('请等待当前会话停止。', 409);
+              return editDelivery(draft, input);
+            });
+          };
+          if (dispatchActions.has(input.action)) await runs.withoutActiveRun(workspace.path, async () => {
+            const project = await openProject(workspace.path, abort.signal);
+            if (assignments.has(workspace.id) || project.active.length) throw new ProjectError('工作区已有旧版开发任务，请先结束该任务。', 409);
+            await edit();
+          });
+          else await edit();
+          if (dispatchActions.has(input.action)) queueDelivery(workspace, data.versions[0]);
+          return send(res, 200, viewDelivery(data));
+        }
         if (action === 'runs') {
           const saved = await runs.list(workspace.path);
           const current = saved.find(run => ['running', 'pausing', 'dispatching'].includes(run.status));
@@ -251,8 +400,9 @@ export function apply(ctx) {
           if (baseline && (baseline.key !== baselineKey || intake.trim())) {
             throw new ProjectError('请刷新并确认当前 PRD。补充需求需先更新基线。', 409);
           }
-          const run = await runs.start(workspace.path, { mode, title, sessionId, baseline }, () => {
+          const run = await runs.start(workspace.path, { mode, title, sessionId, baseline }, async () => {
             abort.signal.throwIfAborted();
+            await guardDelivery(workspace.path);
             if (assignments.has(workspace.id) || project.active.length) throw new ProjectError('工作区已有开发任务，请先完成现有任务。', 409);
           });
           return send(res, 200, { run, prompt: runPrompt(run, { intake }) });

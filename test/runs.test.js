@@ -86,7 +86,7 @@ test('a failed real command does not create a deliverable even when the Agent re
   const running = runLifecycle(newRun({ mode: 'quick', title: '校验', sessionId: 'quick' }), 'turn/start');
   const verify = await reportProgress(root, running, { action: 'verify', commands: [command] }, { seq: 3 });
   const events = [];
-  events[3] = { type: 'tool/call', seq: 3, data: { callId: 'actual', name: 'bash', arguments: { command } } };
+  events[3] = { type: 'tool/call', seq: 3, data: { callId: 'actual', name: 'bash', arguments: JSON.stringify({ command }) } };
   events[4] = { type: 'tool/result', seq: 4, data: {
     message: { toolCallId: 'actual', content: [{ type: 'text', text: '测试失败\n[exit code: 1]' }] }, meta: { cwd: root },
   } };

@@ -1,104 +1,90 @@
-import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { commandEvidence } from '../lib/delivery.js';
-import { openProject } from '../lib/flow.js';
-import { createRunStore, reportProgress, runLifecycle } from '../lib/runs.js';
+import { createServer } from 'node:http';
 
-// Test the installed host and browser with actual command exit codes and an offline session-event fixture.
-export async function verifyAutomatic(page, root) {
-  const api = ({ action, workspace, body }) => page.evaluate(async ({ action, workspace, body }) => {
-    const query = new URLSearchParams({ action });
-    if (workspace) query.set('workspace', workspace);
-    const response = await fetch('/yansu/api?' + query, body ? {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-    } : {});
-    return { status: response.status, data: await response.json() };
-  }, { action, workspace, body });
-  await page.getByRole('button', { name: '初始化工程文档', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '打开初始化会话', exact: true }).click();
-  await page.getByRole('button', { name: '返回工作台', exact: true }).click();
-  const current = await api({ action: 'workspaces' });
-  assert.equal(current.status, 200);
-  const registered = current.data.find(row => row.title === '订单导出示例');
-  assert.ok(registered?.sessionIds?.length);
-  const workspace = registered.id;
-  // An offline fixture has no live model turn. Hold UI polling until the candidate is ready.
-  const runs = '**/yansu/api?action=runs&workspace=*';
-  const hold = route => route.fulfill({ json: [] });
-  await page.route(runs, hold);
-  const project = await openProject(root);
-  const baseline = project.approvals.baseline;
-  const start = await api({ action: 'runStart', workspace, body: {
-    mode: 'prd', title: '一键验收复验', intake: '', sessionId: registered.sessionIds[0], baselineKey: baseline.key,
-  } });
-  assert.equal(start.status, 200, JSON.stringify(start.data));
-  const runId = start.data.run.id;
-  const store = createRunStore();
-  const progress = async (input, more = {}) => {
-    const project = await openProject(root);
-    return store.update(root, runId, run => reportProgress(root, run, input, { project, ...more }));
-  };
-  await store.update(root, runId, run => runLifecycle(run, 'turn/start'));
-  await progress({ action: 'design', detail: '在订单权限门槛之后校验 31 日的 UTC 范围。' });
-  const reqs = ['REQ-001', 'REQ-002'];
-  await progress({ action: 'plan', tasks: [{ title: '生成订单导出', acceptance: '核对日期边界和权限。', reqs }] });
-  await progress({ action: 'startTask', task: 1 });
-  await progress({ action: 'finishTask', task: 1 });
-  const source = resolve(root, 'src/export.js');
-  const original = await readFile(source, 'utf8');
-  const command = 'node --test';
-  const artifact = 'orders.csv';
-  const originalCsv = 'id,date\nA1,2026-01-01\n';
-  await writeFile(resolve(root, artifact), originalCsv);
-  async function validate(expectedExit) {
-    const verify = await progress({ action: 'verify', commands: [command], files: [artifact] }, { seq: 1 });
-    const test = spawnSync(process.execPath, ['--test'], { cwd: root, encoding: 'utf8' });
-    assert.equal(test.status, expectedExit, test.stdout);
-    const callId = 'verify-order-export';
-    const events = [
-      {}, { seq: 1, type: 'tool/call', data: { name: 'bash', callId, arguments: { command } } },
-      { seq: 2, type: 'tool/result', data: { meta: { cwd: root }, message: { toolCallId: callId,
-        content: [{ type: 'text', text: test.stdout + (test.status ? '\n[exit code: ' + test.status + ']' : '') }] } } },
-    ];
-    const receipt = commandEvidence({ seq: events.length, eventAt: seq => events[seq], id: registered.sessionIds[0] },
-      { command }, verify.verification.since, root);
-    const evidence = '订单导出测试覆盖日期、输入和下载权限。';
-    return progress({ action: 'finish', detail: '交付订单 CSV。', evidence, method: 'command', testResult: 'PASS',
-      checks: reqs.map(req => ({ req, evidence, command })) }, { commands: [receipt] });
-  }
-  await writeFile(source, original.replace('maxDays = 31', 'maxDays = 30'));
-  const failed = await validate(1);
-  assert.equal(failed.stage, 'implement');
-  assert.equal(failed.proposal, null);
-  const denied = await api({ action: 'runApprove', workspace, body: {
-    id: runId, actor: '离线运行验收', verdict: 'PASS', openIssues: 0, candidate: 'failed',
-  } });
-  assert.equal(denied.status, 409);
-  await writeFile(source, original);
-  const ready = await validate(0);
-  assert.equal(ready.stage, 'review');
-  await page.unroute(runs, hold);
-  const card = page.getByRole('region', { name: '一键验收复验' });
-  await card.getByRole('textbox', { name: '验收负责人' }).fill('离线运行验收');
-  await card.getByRole('checkbox').check();
-  const [approval] = await Promise.all([
-    page.waitForResponse(response => response.url().includes('action=runApprove')),
-    card.getByRole('button', { name: '确认验收并交付' }).click(),
-  ]);
-  const confirmation = await approval.json();
-  assert.equal(approval.status(), 200, JSON.stringify(confirmation));
-  const confirmed = await api({ action: 'runs', workspace });
-  await card.getByText('已交付', { exact: true }).waitFor().catch(async error => {
-    console.log('卡片与错误：', (await card.innerText().catch(() => '')).slice(0, 600), await page.getByRole('alert').allTextContents());
-    throw error;
+const testCommand = 'node --test';
+const status = (value, expect) => `node -e "const fs = require('node:fs'); const path = 'src/export.js'; const old = fs.readFileSync(path, 'utf8'); if (!old.includes('maxDays = ${expect}')) process.exit(1); fs.writeFileSync(path, old.replace('maxDays = ${expect}', 'maxDays = ${value}'));"`;
+
+export async function startLocalModel() {
+  const calls = [];
+  const verifyRuns = new Map();
+  const server = createServer(async (req, res) => {
+    if (req.method !== 'POST') return res.end(JSON.stringify({ data: [{ id: 'local-delivery' }] }));
+    let text = '';
+    for await (const part of req) text += part;
+    const body = JSON.parse(text);
+    const messages = JSON.stringify(body.messages);
+    const runId = messages.match(/运行 ID ([a-f0-9-]+)/)?.[1];
+    const existing = body.messages.flatMap(message => message.tool_calls ?? []);
+    const requested = (name, args) => ({ name, arguments: JSON.stringify(args) });
+    const progress = (action, more) => requested('yansu_delivery_progress', { runId, action, ...more });
+
+    let phase;
+    let sequence = [];
+    if (messages.includes('拟定技术设计')) {
+      phase = 'design';
+      sequence = [progress('design', { designs: [
+        { requirement: 'REQ-001', detail: '在查询前校验 UTC 日期范围，使用 31 天闭区间。覆盖非法日期和超限场景。' },
+        { requirement: 'REQ-002', detail: '服务端先校验导出权限，再返回订单数据。以无权限请求作为拒绝访问的回归用例。' },
+      ] })];
+    } else if (messages.includes('请提交任务清单') || messages.includes('提交 tasks')) {
+      phase = 'plan';
+      sequence = [progress('plan', { tasks: [{
+        title: '实现导出范围与权限检查', acceptance: '日期边界、非法日期与未授权访问的测试通过。',
+        requirements: ['REQ-001', 'REQ-002'], dependencies: [], files: ['src/export.js', 'test/export.test.js'],
+      }] })];
+    } else if (messages.includes('按依赖实施')) {
+      phase = 'develop';
+      sequence = [progress('startTask', { task: 1 }), requested('bash', { command: status(30, 31), description: '准备范围回归候选' }),
+        progress('finishTask', { task: 1 }), progress('implemented', { files: ['src/export.js'] })];
+    } else if (messages.includes('修复上轮未通过')) {
+      phase = 'repair';
+      sequence = [requested('bash', { command: status(31, 30), description: '修复 31 天边界' }), progress('implemented', { files: ['src/export.js'] })];
+    } else if (messages.includes('只读验收候选')) {
+      phase = 'verify';
+      if (!verifyRuns.has(runId)) verifyRuns.set(runId, verifyRuns.size);
+      const round = verifyRuns.get(runId);
+      const failed = round === 0;
+      sequence = [requested('bash', { command: testCommand, description: '运行订单导出测试' }), progress('verified', { checks: [
+        { requirement: 'REQ-001', result: failed ? 'FAIL' : 'PASS', command: testCommand,
+          actual: failed ? '实际测试中 31 天的日期范围被拒绝。' : '31 天范围通过，32 天和非法日期被拒绝。',
+          evidence: failed ? 'node --test · 日期边界用例失败。' : 'node --test · 日期边界和非法日期测试通过。' },
+        { requirement: 'REQ-002', result: failed ? 'UNVERIFIED' : 'PASS',
+          ...(failed ? {} : { command: testCommand }),
+          actual: failed ? '待本轮回归。' : '无权限请求在返回数据前被拒绝。',
+          evidence: failed ? '等待复验。' : 'node --test · 权限用例通过。' },
+      ] })];
+      // Both requirements are affected by a failed aggregate command. Automatic repair should run for a failed round.
+      if (failed) {
+        const args = JSON.parse(sequence[1].arguments);
+        args.checks[1] = { requirement: 'REQ-002', result: 'PASS', command: 'node --test --test-name-pattern="unauthorized"',
+          actual: '无权限请求被拒绝。', evidence: '单独执行权限用例，通过。' };
+        sequence.splice(1, 0, requested('bash', { command: args.checks[1].command, description: '单独测试未授权访问' }));
+        sequence[2].arguments = JSON.stringify(args);
+      }
+    }
+
+    if (body.messages.at(-1)?.role === 'tool' && /Error|错误|toolArgsError|找不到此候选|请在该阶段/.test(String(body.messages.at(-1).content))) {
+      console.error('Harness fixture tool rejected:', body.messages.at(-1).content);
+    }
+    if (process.env.YANSU_KEEP_TEST_DATA && phase === 'verify' && body.messages.at(-1)?.role === 'tool') {
+      console.log('Local verification result:', String(body.messages.at(-1).content).slice(-1000));
+    }
+    const next = sequence[existing.length];
+    if (phase === 'repair' && !existing.length) await new Promise(resolve => setTimeout(resolve, 1600));
+    if (phase && next) calls.push({ phase, runId, action: JSON.parse(next.arguments).action });
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const emit = (delta, finish_reason = null) => res.write('data: ' + JSON.stringify({
+      id: 'local-delivery-chunk', object: 'chat.completion.chunk', created: 1, model: body.model,
+      choices: [{ index: 0, delta, finish_reason }],
+    }) + '\n\n');
+    if (next) {
+      emit({ role: 'assistant', tool_calls: [{ index: 0, id: 'local-' + existing.length, type: 'function', function: next }] });
+      emit({}, 'tool_calls');
+    } else {
+      emit({ role: 'assistant', content: '本地流程测试结束。' });
+      emit({}, 'stop');
+    }
+    res.end('data: [DONE]\n\n');
   });
-  assert.equal(confirmed.data.find(run => run.id === runId)?.status, 'done');
-  await writeFile(resolve(root, artifact), 'changed after delivery\n');
-  const [file] = await Promise.all([
-    page.waitForEvent('download'), card.getByRole('button', { name: artifact }).click(),
-  ]);
-  assert.equal(await readFile(await file.path(), 'utf8'), originalCsv);
-  console.log('一键交付复验通过：真实测试失败无法结项，修复后在 Harness 验收并下载到归档原件。');
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  return { port: server.address().port, calls, stop: () => { server.close(); server.closeAllConnections(); } };
 }
