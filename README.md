@@ -6,13 +6,13 @@
 
 ## 安装
 
-本版 `0.4.0` 对应 DeepSeek Harness `0.2.2-rc.5`。先退出已运行的 Harness，再安装或升级。
+本版 `0.4.1` 对应 DeepSeek Harness `0.2.2-rc.5`。先退出已运行的 Harness，再安装或升级。
 
 ### macOS Desktop
 
 ```sh
 '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' \
-  plugin --profile desktop add dsh-yansu@0.4.0
+  plugin --profile desktop add dsh-yansu@0.4.1
 ```
 
 重新打开应用，从侧栏选择「研序」。通过工作区下拉框的「添加工作区…」登记本机目录。可以在 Harness 的插件页面禁用或卸载研序。
@@ -21,7 +21,7 @@
 
 ```sh
 dsh --profile yansu-dev --from-default-profile web --dump-config
-dsh plugin --profile yansu-dev add dsh-yansu@0.4.0
+dsh plugin --profile yansu-dev add dsh-yansu@0.4.1
 dsh --profile yansu-dev
 ```
 
@@ -31,13 +31,13 @@ dsh --profile yansu-dev
 
 ### 1. 需求接入
 
-选定工作区，从 PRD 栏使用「新增 PRD」。上传 Markdown 或纯文本，也可以直接粘贴内容。修改现有 PRD 时，使用「更新 PRD」提交完整修订稿。研序建立新版本，上一版保留只读记录。版本下拉框可切换历史。
+选定工作区，从 PRD 栏使用「新增 PRD」。上传 Markdown 或纯文本，也可以直接粘贴内容。修改现有 PRD 时，使用「更新 PRD」提交完整修订稿。上一版保留原来的进度，版本下拉框可以切换浏览。
 
 ![新增 PRD 对话框，支持填写版本名、上传文件和编辑正文](docs/images/workflow/prd-import.png)
 
-刚保存的版本显示红色「待整理」。点击「整理 PRD」可提取需求条目、沿用已有需求 ID，并标记缺少验收标准或明确待确认的需求。出现蓝紫色「待确认」时，只需处理有问题的条目。每条有效需求的验收标准明确后，状态变为绿色「就绪」，PRD 栏出现「架构设计」入口。
+保存后，研序会分析 PRD 并提取可交付需求。只有范围、具体行为或验收条件存在待决事项时，才需要用户确认。可以编辑后确认、勾选后批量采纳建议，或选择「不确认此项」并记录原因。有效需求均已明确时显示「就绪」，可进入架构设计。
 
-![新导入的 PRD 显示待整理，页面提示尚未提取需求](docs/images/workflow/requirements-intake.png)
+![需求接入集中显示待确认项，支持批量采纳建议和排除条目](docs/images/workflow/requirements-intake.png)
 
 ### 2. 架构设计
 
@@ -57,6 +57,8 @@ dsh --profile yansu-dev
 
 首轮存在失败且具备验证条件时，研序尝试修复并自动复验。无法验证或复验仍失败时，页面保留证据并显示「需要处理」。补齐条件或说明后，可以继续执行。
 
+需要提供信息或决定是否授权时，打开对应的验收项即可回复。授权决定会交给该阶段的执行会话。工具权限仍在 Harness 会话中处理。
+
 ![验收未通过时保留失败证据，并进入修复阶段](docs/images/workflow/development-review.png)
 
 本版所有必验项通过后自动结项。用户可展开每轮证据，或打开对应验收会话检查细节。无需填写执行者、复制候选摘要或手动验收结项。
@@ -65,7 +67,7 @@ dsh --profile yansu-dev
 
 ## 版本记录与旧项目
 
-- 新版的 PRD 原文、需求、技术设计、任务状态和验收轮次记录在工作区的 `.yansu/delivery.json`。进入历史版本只读取该版本的记录。当前版本执行中会锁定升版入口。
+- PRD 原文、需求、技术设计、任务状态和验收轮次记录在工作区的 `.yansu/delivery.json`。当前版本尚未开发或已经结项时，可以在历史版本选择「继续此版本」，按其原有基线接着做。可通过「删除版本」移除研序中的该版本记录，工作区文件和 Harness 会话会保留。
 - 已有 Markdown PRD（如 `docs/PRD.md`）及其 `.versions/` 归档可直接读取。旧稿只有可确认的需求资料时，界面保留其原文和需求状态。已有归档清单仍可在页脚的「快速实现与旧版记录」中查看和下载。
 - 零散的小改动可从页脚使用「快速实现」。以前的快速实现和一键交付记录、会话及归档文件继续可用。按版本自动验收适用于上面的新版 PRD 流程。
 - 权限由 Harness 管理。执行中的工具权限请求可在对应会话处理。环境、权限或必要证据缺失时，研序会停在未验证或需要处理的状态。
@@ -76,6 +78,6 @@ dsh --profile yansu-dev
 
 `npm test` 运行后端和示例项目测试，`npm run check:release` 校验安装版本和 README 截图，`npm pack` 生成安装包。
 
-安装 Harness 和 Playwright 后，可以运行 `node scripts/capture-workflow.mjs`。脚本使用隔离的本地 Harness 和离线模型夹具，运行真实的示例测试，验证首轮失败后的修复与复验，并生成本文截图。可用 `YANSU_DSH_BIN` 和 `YANSU_PLAYWRIGHT_MODULE` 指定本地 CLI 与 Playwright 的位置。
+安装 Harness 和 Playwright 后，可以运行 `node scripts/capture-workflow.mjs`。脚本使用隔离的本地 Harness 和离线模型夹具，验证需求接入、真实测试失败与复验、用户配合和版本操作。设置 `YANSU_VERIFY_ONLY=1` 可只验证流程。可用 `YANSU_DSH_BIN` 和 `YANSU_PLAYWRIGHT_MODULE` 指定本地 CLI 与 Playwright 的位置。
 
 欢迎在 [Issues](https://github.com/farmertzc-star/dsh-yansu/issues) 分享使用体验，或在 [Pull Requests](https://github.com/farmertzc-star/dsh-yansu/pulls) 提交改进。

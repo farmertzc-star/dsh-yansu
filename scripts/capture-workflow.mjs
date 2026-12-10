@@ -26,7 +26,8 @@ try {
   await cp(resolve(repo, 'examples/order-export'), workspacePath, { recursive: true });
   const prdPath = resolve(workspacePath, 'docs/PRD.md');
   const original = await readFile(prdPath, 'utf8');
-  const pending = original.replace('状态：APPROVED\n- 来源：requirements/download-policy', '状态：待确认\n- 来源：requirements/download-policy');
+  const pending = original.replace('状态：APPROVED\n- 来源：requirements/download-policy', '状态：待确认\n- 来源：requirements/download-policy') +
+    '\n## 项目背景\n客户当前手工导出。\n\n## 待确认问题\n自动保存筛选器是否进入本版？\n';
   const upload = resolve(scratch, '订单导出 PRD.md');
   await writeFile(upload, pending);
   await rm(prdPath);
@@ -112,19 +113,26 @@ try {
     await heading('这个工作区还没有 PRD').waitFor();
     await button('＋ 新增 PRD').click();
     await dialog.locator('input[type=file]').setInputFiles(upload);
+    assert.equal(await dialog.locator('input[type=file]').evaluate(el =>
+      getComputedStyle(el, '::file-selector-button').borderRadius), '8px');
     const field = dialog.getByRole('textbox', { name: 'PRD 正文' });
     await page.waitForFunction(el => el.value.includes('REQ-002'), await field.elementHandle());
     await screenshot('prd-import');
     await button('保存版本', dialog).click();
-    await page.getByText('PRD 已接入，等待整理', { exact: true }).waitFor();
+    await button('全选有建议的需求').waitFor();
     await screenshot('requirements-intake');
-    await button('整理 PRD').click();
-    await button('确认这条需求').waitFor();
-    await screenshot('workbench-overview');
     assert.equal(await button('架构设计 →').count(), 0);
+    assert.equal(await heading('项目背景').count(), 0);
     assert.doesNotMatch(await page.locator('.ys').first().innerText(), /任务差分|当前提交|工作区类型/);
-    await button('确认这条需求').click();
-    await button('确认需求', dialog).click();
+    await button('全选有建议的需求').click();
+    await button('采纳所选建议（1）').click();
+    const discarded = page.locator('.ys-version-rows > li').filter({ has: heading('自动保存筛选器') });
+    await button('不确认此项', discarded).click();
+    await dialog.getByRole('combobox', { name: '原因' }).selectOption('outOfScope');
+    await button('不确认此项', dialog).click();
+    const readyBadge = page.getByText('就绪', { exact: true });
+    assert.equal(await readyBadge.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(240, 253, 244)');
+    await screenshot('workbench-overview');
     await button('架构设计 →').click();
     await button('生成技术方案').click();
     await button('确认技术方案').waitFor();
@@ -137,6 +145,13 @@ try {
     await screenshot('task-planning');
     await button('开发与验收 →').click();
     await button('开始开发').click();
+    const cooperate = page.getByRole('textbox', { name: '补充信息' });
+    await cooperate.waitFor();
+    await button('查看执行会话').click();
+    assert.equal(await button('返回工作台').evaluate(el => getComputedStyle(el).borderRadius), '8px');
+    await button('返回工作台').click();
+    await cooperate.fill('模拟验收环境就绪');
+    await button('提交并继续').click();
     await page.getByText('第 1 轮验收', { exact: true }).waitFor();
     await screenshot('development-review');
     await page.getByText('已通过 · 自动结项', { exact: true }).waitFor();
@@ -145,6 +160,8 @@ try {
     const saved = JSON.parse(await readFile(resolve(workspacePath, '.yansu/delivery.json'), 'utf8'));
     const accepted = saved.versions[0];
     assert.equal(accepted.job, null);
+    assert.equal(accepted.inputRequests[0].response.note, '模拟验收环境就绪');
+    assert.equal(accepted.requirements.find(row => row.title === '自动保存筛选器').status, 'retired');
     assert.equal(accepted.rounds[0].checks[0].result, 'FAIL');
     assert.equal(accepted.rounds[0].checks[0].command.exitCode, 1);
     assert.notEqual(accepted.rounds[0].sessionId, accepted.rounds[1].sessionId);
@@ -152,14 +169,22 @@ try {
     assert.ok(model.calls.some(call => call.phase === 'repair'));
     await stage(0).click();
     await button('更新 PRD').click();
-    await field.fill(original + '\n\n## REQ-003 保存筛选器\n');
+    await field.fill(original + '\n\n## 背景\n本版继续支持批量导出。\n');
     await button('保存版本', dialog).click();
     const select = page.getByRole('combobox', { name: 'PRD 版本' });
     await select.getByRole('option', { name: /v2/ }).waitFor({ state: 'attached' });
+    await readyBadge.waitFor();
     await select.selectOption('v1');
     await page.getByText('正在查看历史版本', { exact: true }).waitFor();
     assert.equal(await button('更新 PRD').isDisabled(), true);
     await page.getByText('已通过 · 自动结项', { exact: true }).waitFor();
+    await button('继续此版本').click();
+    await button('继续此版本', dialog).click();
+    await button('更新 PRD').waitFor();
+    await select.selectOption('v2');
+    await button('删除版本').click();
+    await button('删除版本', dialog).click();
+    await page.waitForFunction(el => !Array.from(el.options).some(option => option.value === 'v2'), await select.elementHandle());
     await page.setViewportSize({ width: 820, height: 1050 });
     assert.ok(await page.locator('.ys').first().evaluate(el => el.scrollWidth <= el.clientWidth));
     assert.deepEqual(errors, []);
@@ -170,8 +195,8 @@ try {
     console.error('Local model calls:', model.calls);
     throw error;
   }
-  await cp(screenshots, resolve(repo, 'docs/images/workflow'), { recursive: true });
-  console.log('已用实装 Harness 验证 PRD 整理、四阶段切换、真实测试失败与自动复验，并生成 7 张截图。');
+  if (!process.env.YANSU_VERIFY_ONLY) await cp(screenshots, resolve(repo, 'docs/images/workflow'), { recursive: true });
+  console.log('已用实装 Harness 验证 PRD 分析、批量确认、排除需求、验收协作、自动复验、历史版本切换和删除。');
 } finally {
   await browser?.close();
   if (host && host.exitCode === null && host.signalCode === null) {

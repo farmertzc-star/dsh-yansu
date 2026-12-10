@@ -19,7 +19,18 @@ export async function startLocalModel() {
 
     let phase;
     let sequence = [];
-    if (messages.includes('拟定技术设计')) {
+    if (messages.includes('只读需求分析阶段')) {
+      phase = 'intake';
+      sequence = [progress('analyze', { requirements: [
+        { sourceId: 'REQ-001', title: '日期范围与边界', description: '查询日期区间含两端。', excerpt: '跨度 31 日通过',
+          criterion: '跨度 31 日通过，32 日、逆序和无效日期被拒绝。' },
+        { sourceId: 'REQ-002', title: '下载权限', description: '导出前校验权限。', excerpt: '缺少导出权限时拒绝执行，不生成 CSV。',
+          ...(messages.includes('状态：待确认') ? { question: '缺少权限时应返回什么状态码？',
+            suggestion: '无权限时返回 403，且不生成 CSV。' } : { criterion: '缺少权限时拒绝执行，且不生成 CSV。' }) },
+        ...(messages.includes('自动保存筛选器是否进入本版') ? [{ title: '自动保存筛选器', description: '保存筛选配置。',
+          excerpt: '自动保存筛选器是否进入本版', question: '是否在本版实现自动保存筛选器？' }] : []),
+      ] })];
+    } else if (messages.includes('拟定技术设计')) {
       phase = 'design';
       sequence = [progress('design', { designs: [
         { requirement: 'REQ-001', detail: '在查询前校验 UTC 日期范围，使用 31 天闭区间。覆盖非法日期和超限场景。' },
@@ -38,6 +49,9 @@ export async function startLocalModel() {
     } else if (messages.includes('修复上轮未通过')) {
       phase = 'repair';
       sequence = [requested('bash', { command: status(31, 30), description: '修复 31 天边界' }), progress('implemented', { files: ['src/export.js'] })];
+    } else if (messages.includes('只读验收候选') && !verifyRuns.size && !messages.includes('模拟验收环境就绪')) {
+      phase = 'verify';
+      sequence = [progress('requestInput', { kind: 'info', requirement: 'REQ-002', detail: '请确认模拟验收环境已就绪。' })];
     } else if (messages.includes('只读验收候选')) {
       phase = 'verify';
       if (!verifyRuns.has(runId)) verifyRuns.set(runId, verifyRuns.size);
