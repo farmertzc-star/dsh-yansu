@@ -1,4 +1,5 @@
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools';
+import { workspaceRequestRejection } from './lib/access.js';
 import { checkReview, openProject, overview, preparation, prepareReviewRecord, sealTask, startTask, taskDiff } from './lib/flow.js';
 import { documentPreview, draft, initialization, prdImport } from './lib/handoff.js';
 import { approveRun, createRunStore, readArtifact, reportProgress, runLifecycle, runPrompt } from './lib/runs.js';
@@ -341,8 +342,9 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/yansu/api',
-    async handler(req, res) {
-      const status = ctx.connection.requestRejection(req);
+    auth: 'required',
+    async handler(req, res, peer) {
+      const status = workspaceRequestRejection(ctx.connection, req, peer);
       if (status !== undefined) return send(res, status, { error: '请在 DeepSeek Harness 中打开研序。' });
       const url = new URL(req.url, 'http://local');
       const action = url.searchParams.get('action');

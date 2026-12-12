@@ -6,26 +6,30 @@
 
 ## 安装
 
-本版 `0.4.1` 对应 DeepSeek Harness `0.2.2-rc.5`。先退出已运行的 Harness，再安装或升级。
+[研序 0.4.2](https://www.npmjs.com/package/dsh-yansu/v/0.4.2) 支持 DeepSeek Harness `0.3.0-rc.1` 和 `0.2.2-rc.5`。本版适配了新版 Harness 的请求认证机制，保留旧版认证流程。
+
+如果 Harness 提示研序 `0.4.1` 不兼容，请在插件页选择 `0.4.2` 安装，或按下方命令升级。升级无需重新导入 PRD，已有交付记录仍保存在工作区的 `.yansu/delivery.json`。
 
 ### macOS Desktop
 
+首次使用请先打开一次 DeepSeek Harness。完全退出应用后，在终端运行以下命令安装或升级。
+
 ```sh
 '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' \
-  plugin --profile desktop add dsh-yansu@0.4.1
+  plugin --profile desktop add dsh-yansu@0.4.2
 ```
 
 重新打开应用，从侧栏选择「研序」。通过工作区下拉框的「添加工作区…」登记本机目录。可以在 Harness 的插件页面禁用或卸载研序。
 
 ### Web profile
 
+新建独立的 Web 配置时，运行以下命令。**第一条命令会重置同名配置**。如果已经有 `yansu-dev`，请先停止该实例，直接从第二条命令开始。
+
 ```sh
 dsh --profile yansu-dev --from-default-profile web --dump-config
-dsh plugin --profile yansu-dev add dsh-yansu@0.4.1
+dsh plugin --profile yansu-dev add dsh-yansu@0.4.2
 dsh --profile yansu-dev
 ```
-
-`--from-default-profile` 会重置同名 profile。已有自定义 profile 时，沿用其名称安装插件，省略第一条命令。
 
 ## 使用
 
@@ -77,6 +81,14 @@ dsh --profile yansu-dev
 ## 开发与验证
 
 `npm test` 运行后端和示例项目测试，`npm run check:release` 校验安装版本和 README 截图，`npm pack` 生成安装包。
+
+要在 macOS 上验证本地改动，请完全退出桌面端，在项目根目录执行以下命令。桌面端配置会引用安装包路径，请保留生成的文件。
+
+```sh
+npm pack
+'/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' \
+  plugin --profile desktop add "$PWD/dsh-yansu-0.4.2.tgz"
+```
 
 安装 Harness 和 Playwright 后，可以运行 `node scripts/capture-workflow.mjs`。脚本使用隔离的本地 Harness 和离线模型夹具，验证需求接入、真实测试失败与复验、用户配合和版本操作。设置 `YANSU_VERIFY_ONLY=1` 可只验证流程。可用 `YANSU_DSH_BIN` 和 `YANSU_PLAYWRIGHT_MODULE` 指定本地 CLI 与 Playwright 的位置。
 

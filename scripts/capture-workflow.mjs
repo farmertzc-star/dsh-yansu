@@ -83,6 +83,8 @@ try {
   const stage = number => page.getByRole('navigation', { name: '交付阶段' }).getByRole('button').nth(number);
   const screenshot = name => page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled' });
   const dialog = page.getByRole('dialog');
+  const anonymous = await fetch(new URL('/yansu/api?action=workspaces', origin), { redirect: 'manual' });
+  assert.ok([401, 403].includes(anonymous.status), '未登录请求应被拒绝，实际状态 ' + anonymous.status);
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
   const previewNotice = page.getByText('继续', { exact: true });
   try {
