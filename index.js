@@ -1,3 +1,5 @@
+import { deliveryReport } from './lib/report.js';
+import { passedLine } from './lib/acceptance.js';
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools';
 import { workspaceRequestRejection } from './lib/access.js';
 import { checkReview, openProject, overview, preparation, prepareReviewRecord, sealTask, startTask, taskDiff } from './lib/flow.js';
@@ -20,7 +22,7 @@ const writes = new Set(['deliveryEdit', 'runStart', 'runControl', 'runApprove', 
 const runControls = new Set(['pause', 'resume', 'stop', 'sendFailed']);
 
 const intakeActions = new Set(['create', 'update', 'organize']);
-const dispatchActions = new Set([...intakeActions, 'design', 'plan', 'develop', 'retry', 'resolveInput']);
+const dispatchActions = new Set([...intakeActions, 'prepare', 'recheck', 'design', 'plan', 'develop', 'retry', 'resolveInput']);
 const itemList = properties => ({
   type: 'array', items: { type: 'object', additionalProperties: false, properties },
 });
@@ -83,6 +85,20 @@ export function apply(ctx) {
   const dispatching = new Set();
   const developmentKey = (task, session) => digest([task, session]);
   const activeAgent = id => (id && ctx.agents.get(id))?.status === 'running';
+  async function workspaceDeliveryView(path, data, id, signal) {
+    const view = viewDelivery(data, id);
+    const selected = view.version;
+    if (selected?.rounds.length && !selected.job && !selected.readOnly) {
+      try {
+        selected.stale = await deliveryCandidate(path, selected, signal) !== selected.rounds.at(-1).candidate;
+      } catch (error) {
+        selected.stale = true;
+        selected.snapshotError = error.message;
+      }
+    }
+    return view;
+  }
+
   async function guardDelivery(path) {
     const data = await deliveries.load(path);
     const job = activeVersion(data)?.job;
@@ -109,7 +125,7 @@ export function apply(ctx) {
       if (current?.job?.id !== job.id || current.job.sessionId !== sessionId) return;
       const result = await ctx.sessionController.prompt({
         requestId: randomUUID(), sessionId, mode: 'queue',
-        content: [{ type: 'text', text: deliveryPrompt(current) }],
+        content: [{ type: 'text', text: deliveryPrompt(current, data.versions.find(row => row.id === current.basedOn)?.requirements) }],
       }, new AbortController().signal);
       if (!result.accepted) throw new ProjectError('Harness 未接受交付会话。');
     } catch (error) {
@@ -192,7 +208,7 @@ export function apply(ctx) {
       requirement: { type: 'string', description: 'Requirement ID for a cooperation request' },
       kind: { type: 'string', enum: ['approval', 'info'], description: 'Type of cooperation requested' },
       task: { type: 'integer', description: 'Current task number' },
-      requirements: itemList({ title: string, description: string, excerpt: string, sourceId: { type: 'string' },
+      requirements: itemList({ title: string, description: string, excerpt: string, sourceId: { type: 'string' }, unchanged: { type: 'boolean' },
         criterion: { type: 'string' }, question: { type: 'string' }, suggestion: { type: 'string' } }),
       designs: itemList({ requirement: string, detail: string }),
       tasks: itemList({
@@ -200,8 +216,9 @@ export function apply(ctx) {
         dependencies: { type: 'array', items: { type: 'integer' }, required: true },
       }),
       files: { type: 'array', items: { type: 'string' }, description: 'Actual changed files for implemented' },
+      proofs: itemList({ requirement: string, condition: { type: 'integer' }, test: { type: 'string' } }),
       checks: itemList({
-        requirement: string, result: { ...string, enum: ['PASS', 'FAIL', 'UNVERIFIED'] },
+        requirement: string, condition: { type: 'integer' }, result: { ...string, enum: ['PASS', 'FAIL', 'UNVERIFIED'] },
         actual: string, evidence: string, command: { type: 'string' },
       }),
     },
@@ -213,7 +230,8 @@ export function apply(ctx) {
           exec.signal?.throwIfAborted();
           const version = activeVersion(data);
           const baseline = data.versions.find(row => row.id === version?.basedOn)?.requirements;
-          const commandFor = command => commandEvidence(session, { command }, version?.job?.startedAtSeq ?? 0, workspace.path);
+          const commandFor = (command, test) => commandEvidence(session, { command }, version?.job?.startedAtSeq ?? 0,
+            workspace.path, output => passedLine(output, test));
           return reportDelivery(workspace.path, version, session.id, input, exec.signal, commandFor, baseline);
         });
         return '已记录。请结束当前阶段；研序会按交付状态推进。';
@@ -358,7 +376,7 @@ export function apply(ctx) {
         }
         const workspace = ctx.workspaceRegistry.get(url.searchParams.get('workspace'));
         if (!workspace) throw new ProjectError('请先选择已注册的 DSH 工作区。', 404);
-        if (action === 'versionDelivery') {
+        if (action === 'versionDelivery' || action === 'report') {
           let data = await deliveries.load(workspace.path);
           const job = activeVersion(data)?.job;
           const inactive = current => current && current.id === job.id && !dispatching.has(current.id) &&
@@ -370,7 +388,15 @@ export function apply(ctx) {
             current.job.reason = '上次执行已中断，请继续本阶段。';
             return true;
           });
-          return send(res, 200, viewDelivery(data, url.searchParams.get('version')));
+          const view = await workspaceDeliveryView(workspace.path, data, url.searchParams.get('version'), abort.signal);
+          const selected = view.version;
+          if (action === 'report') {
+            if (!selected || selected.id !== url.searchParams.get('version') || !selected.rounds.length) throw new ProjectError('没有可导出的验收记录。', 404);
+            const state = selected.readOnly ? '历史记录，未核对当前文件' : selected.job ? '本轮尚未结项'
+              : selected.stale ? '候选已变化或无法读取，需重新验收' : '上轮已通过，候选指纹一致';
+            return send(res, 200, { markdown: deliveryReport(selected, state) });
+          }
+          return send(res, 200, view);
         }
         if (action === 'deliveryEdit') {
           const input = await readInput(req);
@@ -390,13 +416,16 @@ export function apply(ctx) {
                   throw new ProjectError('工作区已有旧版开发任务，请先结束该任务。', 409);
                 }
               }
-              return editDelivery(draft, input);
+              const candidate = input.action === 'attest' && target?.tasks ? await deliveryCandidate(workspace.path, target, abort.signal) : null;
+              const changed = editDelivery(draft, input, candidate);
+              if (input.action === 'develop') await deliveryCandidate(workspace.path, target, abort.signal);
+              return changed;
             });
           };
           if (dispatch) await runs.withoutActiveRun(workspace.path, edit);
           else await edit();
           if (dispatch) queueDelivery(workspace, activeVersion(data));
-          return send(res, 200, viewDelivery(data));
+          return send(res, 200, await workspaceDeliveryView(workspace.path, data, undefined, abort.signal));
         }
         if (action === 'runs') {
           const saved = await runs.list(workspace.path);

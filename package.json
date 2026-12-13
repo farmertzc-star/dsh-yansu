@@ -1,6 +1,6 @@
 {
   "name": "dsh-yansu",
-  "version": "0.4.2",
+  "version": "0.5.2",
   "description": "研序 · DeepSeek Harness 的研发交付插件。从确认的 PRD 到可追溯的验收和成果归档。",
   "repository": {
     "type": "git",
@@ -27,7 +27,10 @@
     "LICENSE",
     "examples/order-export",
     "design/yansu-delivery-flow.md",
-    "design/yansu-workbench.html"
+    "design/yansu-workbench.html",
+    "design/0.5-release.md",
+    "design/workbench-0.5.html",
+    "design/yansu-logo.svg"
   ],
   "keywords": [
     "deepseek-harness",

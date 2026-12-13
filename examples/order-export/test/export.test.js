@@ -15,6 +15,10 @@ test('rejects 32 days, reverse ranges and invalid dates', () => {
   assert.throws(() => exportOrders(orders, { ...request, to: '2026-02-30' }), /日期无效/);
 });
 
+test('returns CSV header for authorized access', () => {
+  assert.equal(exportOrders([], { ...request, to: request.from }), 'id,date\n');
+});
+
 test('rejects unauthorized access before returning any data', () => {
   assert.throws(() => exportOrders(orders, { ...request, canExport: false }), /权限/);
   assert.throws(() => exportOrders(orders, { ...request, canExport: 'true' }), /权限/);

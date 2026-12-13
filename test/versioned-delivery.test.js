@@ -95,7 +95,8 @@ test('requires independent sessions and complete evidence, then repairs once and
   const tasks = [{ title: '导出', acceptance: '范围和权限均验证通过', requirements: ['REQ-001', 'REQ-002'], dependencies: [], files: ['result.txt'] }];
   await assert.rejects(report('plan-session', 'plan', { tasks: [{ ...tasks[0], requirements: ['REQ-001'] }] }), /覆盖所有/);
   await assert.rejects(report('plan-session', 'plan', { tasks: [{ ...tasks[0], dependencies: [1] }] }), /前序任务/);
-  await report('plan-session', 'plan', { tasks });
+  const proofs = version.requirements.map(row => ({ requirement: row.id, condition: 1, test: row.title }));
+  await report('plan-session', 'plan', { tasks, proofs });
   endDeliveryTurn(version, 'plan-session');
   edit('develop');
   await start('dev-session');
@@ -113,14 +114,16 @@ test('requires independent sessions and complete evidence, then repairs once and
   await writeFile(join(root, 'result.txt'), 'unexpected changes');
   await assert.rejects(report('verify-session', 'verified', { checks }), /候选文件已变化/);
   await writeFile(join(root, 'result.txt'), 'candidate');
-  await report('verify-session', 'verified', { checks: [{ ...checks[0], result: 'FAIL' }, checks[1]] });
+  const execution = (_, test) => ({ exitCode: 0, matched: 'ok 1 - ' + test });
+  for (const check of checks) check.command = 'node --test';
+  await report('verify-session', 'verified', { checks: [{ ...checks[0], result: 'FAIL' }, checks[1]] }, execution);
   endDeliveryTurn(version, 'verify-session');
   assert.equal(version.job.phase, 'repair');
   await start('repair-session');
   await report('repair-session', 'implemented', { files: ['result.txt'] });
   endDeliveryTurn(version, 'repair-session');
   await start('recheck-session');
-  await report('recheck-session', 'verified', { checks });
+  await report('recheck-session', 'verified', { checks }, execution);
   endDeliveryTurn(version, 'recheck-session');
   assert.equal(version.rounds.length, 2);
   assert.equal(version.job, null);

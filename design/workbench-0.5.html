@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>研序 0.5 · 工作台布局原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f8fa;color:#1b2535;font:14px/1.65 system-ui,sans-serif}
+header,section,aside{background:white;border:1px solid #e0e5eb;border-radius:12px}
+header{border-width:0 0 1px;border-radius:0}header div,main{width:min(1090px,93%);margin:auto}
+header div,.bar,nav,article>div{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header div,.bar,article>div{justify-content:space-between}
+header div{min-height:66px}img{width:82px;vertical-align:middle}small,p,footer{color:#586678}
+.bar{margin:24px 0 14px}button,select{font:inherit;color:inherit;background:white;border:1px solid #dde1e8;padding:6px 12px;border-radius:8px;cursor:pointer}
+nav{gap:1px;background:#e0e5eb;border:1px solid #e0e5eb;border-radius:12px;overflow:hidden}nav button{flex:1;background:white;border:none;border-radius:0;color:#1b2535;padding:13px 5px;display:flex;align-items:center;justify-content:center;gap:10px;text-align:left;font-weight:600}
+nav button[aria-current]{background:#ebf2ff;color:#234eb6;box-shadow:inset 0 -3px #376be2}
+nav i{width:27px;height:27px;display:grid;place-items:center;background:#07835a;color:white;font-style:normal;font-weight:700;border-radius:50%}
+nav small{display:block;color:#006747;font-size:12px}
+a,summary{color:#234eb6;cursor:pointer}h1{font-size:25px;margin:0}h2{font-size:16px;margin:0 0 12px}
+strong{color:#006747;font-size:13px}p{margin:5px 0}article{padding:18px 0;border-top:1px solid #e4e7ed}
+.grid{display:grid;grid-template-columns:2.15fr 1fr;gap:18px;align-items:start}
+section,aside{padding:20px 22px}section{padding-bottom:4px}
+aside p{padding-bottom:12px;border-bottom:1px solid #e4e7ed;margin-bottom:12px}
+footer{padding:22px 0;font-size:12px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}nav button{flex-basis:49%}}
+</style>
+<header><div><img alt="研序" src="yansu-logo.svg"><span>工作区　<select aria-label="工作区"><option>订单导出示例</option></select></span></div></header>
+<main>
+<div class="bar"><div><select aria-label="版本"><option>v2 · 订单导出</option></select>　<strong>● 已交付</strong></div>
+<div><button disabled>新建需求</button> <button disabled>创建新版本</button> <button disabled>更多 ▾</button></div></div>
+<nav></nav><div id="page"></div>
+<footer>布局原型 · 可切换阶段查看示例，操作按钮仅展示位置</footer></main>
+<script>
+const steps=['需求确认','实现方案','开发计划','开发与验收']
+const panels=[
+['需求清单','版本差异','更新 1 项 · 沿用 1 项','缩短日期区间，保留权限规则。','按自然日计算，包含首尾。','只有获得授权的用户才能导出。'],
+['技术方案','方案摘要','关联 2 项需求','只调整日期范围检查，保留原权限入口。','复用 UTC 日期计算，调整闭区间上限。','在查询之前校验权限，避免生成未授权文件。'],
+['任务清单','开发准备','2 项任务 · 2 个文件','按顺序执行，改动范围已检查。','更新上限常量与日期边界测试。','运行权限测试，确认异常分支。'],
+['验收清单','交付摘要','本版 2/2 · 回归 1/1','已验证本次改动和沿用的规则。','7 日通过，8 日拒绝。','未授权调用被拒绝，不返回 CSV。']]
+function render(i){
+const [title,side,meta,intro,...rows]=panels[i]
+document.querySelector('nav').innerHTML=steps.map((s,n)=>'<button onclick="render('+n+')" '+(n===i?'aria-current="step"':'')+'><i>✓</i><span>'+s+'<small>已完成</small></span></button>').join('')
+document.getElementById('page').innerHTML='<div class="bar"><div><h1>'+steps[i]+'</h1><p>'+intro+'</p></div>'+(i===3?'<div><button disabled>重新验收</button> <button disabled>导出报告</button></div>':'')+'</div><div class="grid"><section><h2>'+title+'</h2>'+rows.map((s,n)=>'<article><small>REQ-00'+(n+1)+'　·　'+(n?'沿用':'修改')+'</small><div><b>'+(n?'下载权限':'日期范围与边界')+'</b><strong>✓ '+(i===3?'已通过':'已完成')+'</strong></div><p>'+s+'</p><details><summary>'+(i===3?'验收证据':'查看详情')+'</summary>'+(i===3?'node --test · 退出码 0 · '+s:'需求来自 v1 · 订单导出')+'</details></article>').join('')+'</section><aside><h2>'+side+'</h2><p>'+meta+'</p><small>关联版本</small><p>v1 → v2 · 订单导出</p><details><summary>相关文件</summary>src/export.js<br>test/export.test.js</details></aside></div>'}
+render(3)
+</script></html>
