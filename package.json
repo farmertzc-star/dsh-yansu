@@ -1,7 +1,7 @@
 {
   "name": "dsh-yansu",
   "version": "0.4.1",
-  "description": "研序 · DeepSeek Harness 的研发交付插件。从确认的 PRD 到可追溯的验收和成果归档。",
+  "description": "你来把控需求和关键决策，研序帮你组织 AI 完成设计、开发和验收。减少反复沟通，让每项需求都有明确的交付结果。",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/farmertzc-star/dsh-yansu.git"
