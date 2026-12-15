@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+assert.ok(pkg.engines.dsh, '需要声明 Harness 兼容范围。');
+assert.equal(pkg.peerDependencies['@deepseek-ai/dsh-tools'], pkg.engines.dsh, 'dsh-tools 与 Harness 兼容范围应一致。');
 const readme = await readFile('README.md', 'utf8');
 const versions = [...readme.matchAll(/\bdsh-yansu@(\d+\.\d+\.\d+(?:[-.][a-z0-9.-]+)?)/gi)].map(match => match[1]);
 const tarballs = [...readme.matchAll(/dsh-yansu-(\d+\.\d+\.\d+(?:[-.][a-z0-9.-]+)?)\.tgz/gi)].map(match => match[1]);

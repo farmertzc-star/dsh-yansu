@@ -1,6 +1,6 @@
 {
   "name": "dsh-yansu",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "研序 · DeepSeek Harness 的研发交付插件。从确认的 PRD 到可追溯的验收和成果归档。",
   "repository": {
     "type": "git",
@@ -9,7 +9,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "dsh": "0.2.2-rc.5 || 0.3.0-rc.1",
+    "dsh": "0.2.2-rc.5 || >=0.3.0-rc.1 <0.4.0-0",
     "node": ">=20"
   },
   "exports": {
@@ -47,7 +47,7 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5 || 0.3.0-rc.1"
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-tools": {
