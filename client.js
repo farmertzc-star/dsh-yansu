@@ -1055,10 +1055,10 @@ window.__ModuleLoader__.load({
             version?.status === 'raw' && version.canAnalyze && !archive && primary('分析 PRD', { disabled: busy || locked, onClick: () => edit('organize') }),
             h(VersionPage, { version, stage, busy, locked, edit, show, openSession, choose: setSelectedStage, download }),
             h('footer', { className: 'ys-version-footer' },
-              !locked && !running && button(quick ? '收起快速实现' : '快速实现单次改动', { className: 'ys-quiet', onClick: () => setQuick(value => !value) }),
-              !locked && !running && quick && h(Intake, { busy, start: (_, intake) => { setIntakeOpen(true); setQuick(false); startRun('quick', intake); } }),
+              !locked && !running && button(quick ? '收起快速实现' : '快速实现单次改动', { className: 'ys-quiet', 'aria-expanded': quick, onClick: () => setQuick(value => !value) }),
               button(intakeOpen ? '收起旧版工具' : locked ? '查看进行中的旧版任务' : '旧版工具与记录', { className: 'ys-quiet', 'aria-expanded': intakeOpen,
                 onClick: () => setIntakeOpen(value => !value) }),
+              !locked && !running && quick && h(Intake, { busy, start: (_, intake) => { setIntakeOpen(true); setQuick(false); startRun('quick', intake); } }),
               intakeOpen && h(Fragment, null,
 
                 runs?.map(run => h(RunCard, { key: run.id, ...runCardProps, run })),
@@ -1178,7 +1178,7 @@ window.__ModuleLoader__.load({
       .ys .ys-version-header > div { min-height: 67px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
       .ys .ys-version-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-top: 24px; }
       .ys .ys-version-toolbar select { max-width: min(300px, 56cqi); }
-      .ys .ys-welcome { display: grid; justify-items: center; gap: 16px; text-align: center; padding: 15cqi 0 9cqi; }
+      .ys .ys-welcome { display: grid; justify-items: center; gap: 16px; text-align: center; padding: clamp(48px, 15cqi, 168px) 0 0; }
       .ys .ys-welcome h1 { font-size: 25px; }
       .ys .ys-welcome button { padding: 9px 25px; }
       .ys .ys-more { position: relative; }
@@ -1301,6 +1301,24 @@ window.__ModuleLoader__.load({
       .ys .ys-version-job p { white-space: pre-wrap; overflow-wrap: anywhere; }
       .ys .ys-version-footer { display: flex; flex-wrap: wrap; gap: 9px; padding: 17px 0 27px; }
       .ys .ys-version-footer > button.ys-quiet { color: var(--ys-muted); font-weight: 500; font-size: 13px; }
+      .ys .ys-welcome + .ys-version-footer { justify-content: center; padding-top: 20px; gap: 6px 12px; }
+      .ys .ys-welcome + .ys-version-footer > button.ys-quiet {
+        display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+        min-height: 34px; padding: 6px 12px; border-radius: 8px;
+      }
+      .ys .ys-welcome + .ys-version-footer > button:is(:hover, [aria-expanded="true"]) {
+        color: var(--ys-accent-text); background: var(--ys-soft);
+      }
+      .ys .ys-welcome + .ys-version-footer > button::after {
+        content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+        transform: translateY(-2px) rotate(45deg);
+      }
+      .ys .ys-welcome + .ys-version-footer > button[aria-expanded="true"]::after {
+        transform: translateY(1px) rotate(225deg);
+      }
+      @container (max-width: 360px) {
+        .ys .ys-welcome + .ys-version-footer > button.ys-quiet { flex-basis: 100%; }
+      }
       .ys .ys-version-footer .ys-card { width: 100%; }
       .ys .ys-version-source { padding: 9px 12px; border-radius: 8px; background: var(--ys-soft); font: inherit; }
       .ys .ys-version-dialog {

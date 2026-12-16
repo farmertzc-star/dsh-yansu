@@ -14,7 +14,7 @@
 
 ## 安装与升级
 
-研序 `0.5.3` 适配 DeepSeek Harness `0.3.0-rc.2`。兼容范围覆盖从 `0.3.0-rc.1` 开始的 `0.3.x` 系列，并保留对 `0.2.2-rc.5` 的支持。从旧版升级前，建议先备份工作区的 `.yansu` 目录。已有 PRD 和交付记录可继续使用。
+研序 `0.5.4` 适配 DeepSeek Harness `0.3.0-rc.2`。兼容范围覆盖从 `0.3.0-rc.1` 开始的 `0.3.x` 系列，并保留对 `0.2.2-rc.5` 的支持。从旧版升级前，建议先备份工作区的 `.yansu` 目录。已有 PRD 和交付记录可继续使用。
 
 ### macOS Desktop
 
@@ -22,7 +22,7 @@
 
 ```sh
 '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' \
-  plugin --profile desktop add dsh-yansu@0.5.3
+  plugin --profile desktop add dsh-yansu@0.5.4
 ```
 
 重新打开应用，从侧栏选择「研序」。通过工作区下拉框的「添加工作区…」登记本机目录。可以在 Harness 的插件页面禁用或卸载研序。
@@ -38,11 +38,11 @@ dsh --profile yansu-dev --from-default-profile web --dump-config
 停止正在运行的 `yansu-dev` 实例，再安装或升级插件并启动。
 
 ```sh
-dsh plugin --profile yansu-dev add dsh-yansu@0.5.3
+dsh plugin --profile yansu-dev add dsh-yansu@0.5.4
 dsh --profile yansu-dev
 ```
 
-如需从源码安装，或 npm 上还没有此版本，在仓库根目录运行 `npm pack`，再将上面安装命令中的 `dsh-yansu@0.5.3` 替换为 `"$PWD/dsh-yansu-0.5.3.tgz"`。
+如需从源码安装，或 npm 上还没有此版本，在仓库根目录运行 `npm pack`，再将上面安装命令中的 `dsh-yansu@0.5.4` 替换为 `"$PWD/dsh-yansu-0.5.4.tgz"`。
 
 ## 新建需求还是创建新版本
 
