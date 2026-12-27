@@ -38,7 +38,11 @@ window.__ModuleLoader__.load({
         ...(body && { method: 'POST', body: JSON.stringify(body) }),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data) throw new Error(data?.error ?? `研序接口不可用（${response.status}）`);
+      if (!response.ok || !data) {
+        const error = new Error(data?.error ?? `研序接口不可用（${response.status}）`);
+        error.status = response.status;
+        throw error;
+      }
       return data;
     }
 
@@ -675,6 +679,7 @@ window.__ModuleLoader__.load({
       const editAction = useRef(null);
       const runRefresh = useRef(0);
       const reportRefresh = useRef(0);
+      const binding = catalog?.find(row => row.id === workspace)?.binding ?? '';
       const version = report?.version;
       const stage = selectedStage ?? recommendedStage(version);
 
@@ -699,21 +704,29 @@ window.__ModuleLoader__.load({
           let interval = 8000;
           try {
             if (document.hidden) return;
-            const data = await api({ action: 'versionDelivery', workspace, version: selection || undefined }, ctrl.signal);
+            const data = await api({ action: 'versionDelivery', workspace, binding, version: selection || undefined }, ctrl.signal);
             if (data.running) interval = 1000;
             if (!ctrl.signal.aborted && sequence === reportRefresh.current && !editAction.current) {
               setReport(data);
               setLoadError('');
             }
           } catch (failure) {
-            if (!ctrl.signal.aborted && sequence === reportRefresh.current) setLoadError(failure.message);
+            if (!ctrl.signal.aborted && sequence === reportRefresh.current) {
+              setLoadError(failure.message);
+              // A temporary network failure must not discard an unsaved PRD.
+              if ([401, 403, 404, 409].includes(failure.status)) {
+                setReport(null);
+                setModal(null);
+                setRuns(null);
+              }
+            }
           } finally {
             if (!ctrl.signal.aborted) timer = setTimeout(refresh, interval);
           }
         }
         refresh();
         return () => { ctrl.abort(); clearTimeout(timer); reportRefresh.current++; };
-      }, [workspace, selection, report?.running]);
+      }, [workspace, binding, selection, report?.running]);
 
       useEffect(() => {
         if (!workspace) return;
@@ -722,7 +735,7 @@ window.__ModuleLoader__.load({
         async function refresh() {
           const sequence = ++runRefresh.current;
           try {
-            const rows = await api({ action: 'runs', workspace }, ctrl.signal);
+            const rows = await api({ action: 'runs', workspace, binding }, ctrl.signal);
             if (!ctrl.signal.aborted && sequence === runRefresh.current) setRuns(rows);
           } catch (failure) {
             if (!ctrl.signal.aborted && sequence === runRefresh.current) setRunError(failure.message);
@@ -732,7 +745,7 @@ window.__ModuleLoader__.load({
         }
         refresh();
         return () => { ctrl.abort(); clearTimeout(timer); runRefresh.current++; };
-      }, [workspace, intakeOpen]);
+      }, [workspace, binding, intakeOpen]);
 
       useEffect(() => () => editAction.current?.abort(), []);
       useEffect(() => () => runAction.current?.abort(), []);
@@ -759,12 +772,13 @@ window.__ModuleLoader__.load({
         setBusy(true);
         setError('');
         try {
-          const data = await api({ action: 'deliveryEdit', workspace }, ctrl.signal, {
+          const data = await api({ action: 'deliveryEdit', workspace, binding }, ctrl.signal, {
             action, revision: report.revision, version: version?.id, ...fields,
           });
           if (ctrl.signal.aborted) return;
           reportRefresh.current++;
           setReport(data);
+          setLoadError('');
           setModal(null);
           if (['create', 'update', 'activate', 'delete'].includes(action)) setSelection('');
           if (['activate', 'delete', 'prepare', 'design', 'plan', 'develop', 'retry', 'recheck', 'resolveInput'].includes(action)) setSelectedStage(null);
@@ -779,6 +793,7 @@ window.__ModuleLoader__.load({
 
       function openSession(id) {
         changeRun(async signal => {
+          await api({ action: 'session', workspace, binding, session: id }, signal);
           const reference = await openStageConversation(ctx, workspace, { sessionId: id }, signal);
           setChat({ reference });
         });
@@ -813,7 +828,7 @@ window.__ModuleLoader__.load({
           let sent = false;
           try {
             const title = intake.trim().split(/\r?\n/)[0].slice(0, 120);
-            const result = await api({ action: 'runStart', workspace }, signal, {
+            const result = await api({ action: 'runStart', workspace, binding }, signal, {
               mode, title, intake, sessionId: reference.sessionId,
             });
             registered = result.run;
@@ -828,7 +843,7 @@ window.__ModuleLoader__.load({
           } catch (failure) {
             if (registered && !sent && !signal.aborted) {
               try {
-                const { run } = await api({ action: 'runControl', workspace }, signal, { id: registered.id, control: 'stop' });
+                const { run } = await api({ action: 'runControl', workspace, binding }, signal, { id: registered.id, control: 'stop' });
                 updateRun(run);
               } catch { /* The progress poll keeps the run visible if the Host accepted it. */ }
             }
@@ -841,7 +856,7 @@ window.__ModuleLoader__.load({
 
       function acceptRun(run, actor) {
         changeRun(async signal => {
-          const result = await api({ action: 'runApprove', workspace }, signal, {
+          const result = await api({ action: 'runApprove', workspace, binding }, signal, {
             id: run.id, actor, candidate: run.proposal.candidate.digest, verdict: 'PASS', openIssues: 0,
           });
           updateRun(result.run);
@@ -850,6 +865,7 @@ window.__ModuleLoader__.load({
 
       function openRun(run) {
         changeRun(async signal => {
+          await api({ action: 'session', workspace, binding, session: run.sessionId }, signal);
           const reference = await openStageConversation(ctx, workspace, { sessionId: run.sessionId }, signal);
           setChat({ reference, runId: run.id });
         });
@@ -858,16 +874,17 @@ window.__ModuleLoader__.load({
       function controlRun(run, control) {
         changeRun(async signal => {
           if (control !== 'resume') {
-            const result = await api({ action: 'runControl', workspace }, signal, { id: run.id, control });
+            const result = await api({ action: 'runControl', workspace, binding }, signal, { id: run.id, control });
             updateRun(result.run);
             return;
           }
+          await api({ action: 'session', workspace, binding, session: run.sessionId }, signal);
           const existing = chat?.runId === run.id ? chat.reference : null;
           const reference = existing ?? await openStageConversation(ctx, workspace, { sessionId: run.sessionId }, signal);
           let shown = false;
           let dispatch;
           try {
-            const result = await api({ action: 'runControl', workspace }, signal, { id: run.id, control });
+            const result = await api({ action: 'runControl', workspace, binding }, signal, { id: run.id, control });
             dispatch = result.run;
             updateRun(dispatch);
             const text = `继续研序交付 ${run.id}。先核对上次进度和工作区已完成的改动，从记录的阶段或当前任务接续。若仍有待确认事项，报告阻塞并等待答复。`;
@@ -877,7 +894,7 @@ window.__ModuleLoader__.load({
             shown = true;
           } catch (failure) {
             if (dispatch) {
-              const result = await api({ action: 'runControl', workspace }, signal, {
+              const result = await api({ action: 'runControl', workspace, binding }, signal, {
                 id: run.id, control: 'sendFailed', expected: dispatch.updatedAt,
               }).catch(() => null);
               updateRun(result?.run);
@@ -891,7 +908,7 @@ window.__ModuleLoader__.load({
 
       function downloadArtifact(id, file) {
         changeRun(async signal => {
-          const query = new URLSearchParams({ action: 'artifact', workspace, id, file });
+          const query = new URLSearchParams({ action: 'artifact', workspace, binding, id, file });
           const response = await fetch(`/yansu/api?${query}`, { signal, credentials: 'same-origin' });
           if (!response.ok) {
             const data = await response.json().catch(() => null);
@@ -917,7 +934,7 @@ window.__ModuleLoader__.load({
 
       function getDeliveredFile(key, file) {
         changeRun(async signal => {
-          const query = new URLSearchParams({ action: 'delivery', workspace, key, file });
+          const query = new URLSearchParams({ action: 'delivery', workspace, binding, key, file });
           const response = await fetch('/yansu/api?' + query, { signal, credentials: 'same-origin' });
           if (!response.ok) throw new Error('无法读取交付文件。');
           saveFile(await response.blob(), file.split('/').at(-1));
@@ -926,7 +943,7 @@ window.__ModuleLoader__.load({
 
       function download() {
         changeRun(async signal => {
-          const result = await api({ action: 'report', workspace, version: version.id }, signal);
+          const result = await api({ action: 'report', workspace, binding, version: version.id }, signal);
           saveFile(new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' }), 'yansu-' + version.id + '.md');
         });
       }
@@ -937,7 +954,7 @@ window.__ModuleLoader__.load({
 
       function showManifest(key) {
         changeRun(async signal => {
-          const manifest = await api({ action: 'delivery', workspace, key }, signal);
+          const manifest = await api({ action: 'delivery', workspace, binding, key }, signal);
           if (chat) setChat(null);
           show({ kind: 'manifest', manifest, key });
         });
@@ -979,8 +996,9 @@ window.__ModuleLoader__.load({
         try {
           const path = pick ? await ctx.get('uiWorkspace').pickDirectory() : workspacePath.trim();
           if (!path) return;
-          const { workspaceId: id, title, sessionIds } = await ctx.get('workspaces').create({ path });
-          setCatalog(rows => [...(rows ?? []).filter(item => item.id !== id), { id, title, sessionIds }]);
+          const { workspaceId: id } = await ctx.get('workspaces').create({ path });
+          const rows = await api({ action: 'workspaces' });
+          setCatalog(rows);
           if (id !== workspace) changeWorkspace(id);
           else closeWorkspaceForm();
         } catch (failure) {
@@ -994,11 +1012,11 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!workspace || !intakeOpen) return;
         const ctrl = new AbortController();
-        api({ action: 'deliveryHistory', workspace }, ctrl.signal).then(rows => {
+        api({ action: 'deliveryHistory', workspace, binding }, ctrl.signal).then(rows => {
           if (!ctrl.signal.aborted) setLegacyManifests(rows);
         }).catch(failure => { if (!ctrl.signal.aborted) setRunError(failure.message); });
         return () => ctrl.abort();
-      }, [workspace, intakeOpen, runs?.find(row => row.status === 'done')?.id]);
+      }, [workspace, binding, intakeOpen, runs?.find(row => row.status === 'done')?.id]);
 
       const runCardProps = { busy, open: openRun, control: controlRun, download: downloadArtifact, approve: acceptRun, showManifest };
       if (chat) return h('section', { className: 'ys-stage-chat' + (chat.runId ? ' ys-run-chat' : ''), 'aria-labelledby': 'ys-stage-chat-title' },

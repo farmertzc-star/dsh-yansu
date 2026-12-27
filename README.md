@@ -14,18 +14,24 @@
 
 ## 安装与升级
 
-研序 `0.5.4` 适配 DeepSeek Harness `0.3.0-rc.2`。兼容范围覆盖从 `0.3.0-rc.1` 开始的 `0.3.x` 系列，并保留对 `0.2.2-rc.5` 的支持。从旧版升级前，建议先备份工作区的 `.yansu` 目录。已有 PRD 和交付记录可继续使用。
+研序 `0.5.5-rc.1` 是面向单目录项目的预发布版。单目录 Web 验收范围为 Harness `0.2.2-rc.5`、`0.3.0-rc.1` 至 `0.3.0-rc.5` 五个候选版和 `0.4.0-rc.1`。Desktop 原生窗口仅验收 macOS Apple Silicon 上的 `0.4.0-rc.1`。其他版本与平台未验证。详见 [变更记录](CHANGELOG.md)。
+
+**升级宿主前先退出 Harness，备份完整的 `DSH_HOME` 和项目的 `.yansu`。** 0.4 会升级工作区和计划任务存储，会话也可能写入新事件。回退宿主时需恢复升级前的一致备份，卸载研序无法回退宿主数据。[官方迁移指南](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/upgrade-guide/v0.4.0-alpha.1/workspace-environment/guide.zh.md)
+
+0.4 请使用独立的单目录工作区。多目录、多个工作区共用同一主目录、会话归属或环境不一致时，研序会拒绝相关操作。更换目录或环境后刷新工作台，核对项目后用新会话继续。更改工作区前先结束正在执行的任务。
+
+以下命令指定预发布版本。若要安装稳定版，可改用 `dsh-yansu@latest`。从源码安装时，在仓库根目录执行 `npm pack`，再把命令中的 `dsh-yansu@0.5.5-rc.1` 换为 `"$PWD/dsh-yansu-0.5.5-rc.1.tgz"`。
 
 ### macOS Desktop
 
-首次使用请先打开一次 DeepSeek Harness。完全退出应用后，在终端运行以下命令安装或升级。
+首次使用请先打开一次 DeepSeek Harness。完全退出应用后，用对应版本的内置 CLI 安装。
 
 ```sh
 '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' \
-  plugin --profile desktop add dsh-yansu@0.5.4
+  plugin --profile desktop add dsh-yansu@0.5.5-rc.1
 ```
 
-重新打开应用，从侧栏选择「研序」。通过工作区下拉框的「添加工作区…」登记本机目录。可以在 Harness 的插件页面禁用或卸载研序。
+重新打开应用，从侧栏选择「研序」。通过工作区下拉框的「添加工作区…」登记本机目录。卸载时退出应用，把上述命令中的 `add` 及其后的包名换为 `remove dsh-yansu`。
 
 ### Web profile
 
@@ -35,14 +41,12 @@
 dsh --profile yansu-dev --from-default-profile web --dump-config
 ```
 
-停止正在运行的 `yansu-dev` 实例，再安装或升级插件并启动。
+停止正在运行的 `yansu-dev` 实例，再安装并启动。卸载时停止实例后执行 `dsh plugin --profile yansu-dev remove dsh-yansu`。
 
 ```sh
-dsh plugin --profile yansu-dev add dsh-yansu@0.5.4
+dsh plugin --profile yansu-dev add dsh-yansu@0.5.5-rc.1
 dsh --profile yansu-dev
 ```
-
-如需从源码安装，或 npm 上还没有此版本，在仓库根目录运行 `npm pack`，再将上面安装命令中的 `dsh-yansu@0.5.4` 替换为 `"$PWD/dsh-yansu-0.5.4.tgz"`。
 
 ## 新建需求还是创建新版本
 
@@ -111,6 +115,6 @@ dsh --profile yansu-dev
 
 旧版历史仍按原有粒度展示。旧计划缺少测试映射时，可在开工前重新编排，已开工的旧版可能需要人工核对。
 
-安装 Harness 和 Playwright 后，可以运行 `node scripts/capture-workflow.mjs`。脚本使用隔离的本地 Harness 和离线模型夹具，验证需求接入、真实测试失败与复验、用户配合和版本操作。设置 `YANSU_VERIFY_ONLY=1` 可只验证流程。可用 `YANSU_DSH_BIN` 和 `YANSU_PLAYWRIGHT_MODULE` 指定本地 CLI 与 Playwright 的位置。
+安装 Harness 和 Playwright 后，可以运行 `node scripts/capture-workflow.mjs`。脚本使用隔离的本地 Harness 和离线模型夹具，验证需求接入、真实测试失败与复验、用户配合和版本操作。设置 `YANSU_VERIFY_ONLY=1` 可只验证流程。可用 `YANSU_DSH_BIN` 和 `YANSU_PLAYWRIGHT_MODULE` 指定本地 CLI 与 Playwright 的位置。设置 `YANSU_PACKAGE` 可实装指定的候选包。macOS 原生验证请将 `YANSU_DESKTOP_APP` 指向单独解包的应用副本。脚本创建临时 HOME、DSH_HOME 和独立的 Electron 用户目录，验证后卸载临时插件。
 
 欢迎在 [Issues](https://github.com/farmertzc-star/dsh-yansu/issues) 分享使用体验，或在 [Pull Requests](https://github.com/farmertzc-star/dsh-yansu/pulls) 提交改进。

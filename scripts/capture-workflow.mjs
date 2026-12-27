@@ -9,20 +9,32 @@ import { startLocalModel } from './verify-automatic-delivery.mjs';
 const { chromium } = await import(process.env.YANSU_PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.YANSU_PLAYWRIGHT_MODULE).href : 'playwright');
 const repo = fileURLToPath(new URL('../', import.meta.url));
-const binary = process.env.YANSU_DSH_BIN ?? (process.platform === 'darwin'
+const desktop = process.env.YANSU_DESKTOP_APP;
+const profile = desktop ? 'desktop' : 'captures';
+const binary = desktop ? resolve(desktop, 'Contents/Resources/runtime/cli/bin/dsh') : process.env.YANSU_DSH_BIN ?? (process.platform === 'darwin'
   ? '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' : 'dsh');
 const scratch = await realpath(await mkdtemp(resolve(tmpdir(), 'yansu-capture-')));
 const screenshots = resolve(scratch, 'screenshots');
 const workspacePath = resolve(scratch, '订单导出示例');
-const env = { ...process.env, DSH_HOME: resolve(scratch, 'harness'), DSH_TELEMETRY_MODE: 'DISABLED',
+const env = { ...process.env, HOME: resolve(scratch, 'home'), DSH_HOME: resolve(scratch, 'harness'), DSH_TELEMETRY_MODE: 'DISABLED',
   DSH_PERMISSION_MODE: 'workspace-write', YANSU_TEST_MODEL_KEY: 'local-test-only' };
 const model = await startLocalModel();
 let host;
 let browser;
+let verified = false;
+const run = (command, args) => execFileSync(command, args, { cwd: repo, env, encoding: 'utf8' });
+const plugin = (...args) => run(binary, ['plugin', '--profile', profile, ...args,
+  ...(args[0] === 'add' ? ['--offline', '--ignore-scripts'] : []), '--store-dir', resolve(scratch, 'pnpm')]);
+const profileRoot = resolve(env.DSH_HOME, 'profiles', profile);
+const installed = async () => {
+  const pkg = JSON.parse(await readFile(resolve(profileRoot, 'package.json'), 'utf8'));
+  return Boolean(pkg.dependencies?.['dsh-yansu'] || pkg.dsh.profile.bundles.includes('dsh-yansu'));
+};
 
 try {
-  const run = (command, args) => execFileSync(command, args, { cwd: repo, env, encoding: 'utf8' });
   await mkdir(screenshots);
+  await mkdir(env.HOME);
+  console.log('Harness', run(binary, ['--version']).trim());
   await cp(resolve(repo, 'examples/order-export'), workspacePath, { recursive: true });
   const prdPath = resolve(workspacePath, 'docs/PRD.md');
   const original = await readFile(prdPath, 'utf8');
@@ -36,13 +48,13 @@ try {
   const packaged = process.env.YANSU_PACKAGE ? resolve(process.env.YANSU_PACKAGE)
     : resolve(scratch, JSON.parse(run('npm', ['pack', '--ignore-scripts', '--pack-destination', scratch,
       '--cache', resolve(scratch, 'npm-cache'), '--json']))[0].filename);
-  run(binary, ['--profile', 'captures', '--from-default-profile', 'web', '--dump-config']);
-  run(binary, [
-    'plugin', '--profile', 'captures', 'add', packaged,
-    '--offline', '--ignore-scripts', '--store-dir', resolve(scratch, 'pnpm'),
-  ]);
-  const patch = resolve(scratch, 'local-model.yml');
-  await writeFile(patch, `- id: agent-default-model
+  if (!desktop) run(binary, ['--profile', profile, '--from-default-profile', 'web', '--dump-config']);
+  else await mkdir(profileRoot, { recursive: true });
+  const patch = desktop ? resolve(profileRoot, 'cordis.patch.yml') : resolve(scratch, 'local-model.yml');
+  await writeFile(patch, `- id: workspace-controller
+  config:
+    documentsDirectory: ${JSON.stringify(scratch)}
+- id: agent-default-model
   config:
     provider: yansu-local
     model: local-delivery
@@ -60,24 +72,66 @@ try {
             contextWindow: 32768
             maxTokens: 4096
 `);
-  host = spawn(binary, ['--profile', 'captures', '--patch', patch, '--host', '127.0.0.1', '--port', '0', '--no-open'], {
+  const executable = desktop ? resolve(desktop, 'Contents/MacOS/DeepSeek Harness') : binary;
+  const args = desktop ? ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+    '--user-data-dir=' + resolve(scratch, 'electron')] : ['--profile', profile, '--patch', patch, '--host', '127.0.0.1', '--port', '0', '--no-open'];
+  if (desktop) {
+    // Only Electron can initialize the desktop profile. Wait for the isolated registry.
+    host = spawn(executable, args, { cwd: scratch, env, stdio: 'ignore' });
+    for (let i = 0; i < 150 && host.exitCode === null; i++) {
+      const store = await readFile(resolve(env.DSH_HOME, 'storages/workspace.json'), 'utf8').catch(() => '');
+      if (store.includes(scratch)) break;
+      await new Promise(done => setTimeout(done, 200));
+    }
+    assert.ok((await readFile(resolve(env.DSH_HOME, 'storages/workspace.json'), 'utf8')).includes(scratch));
+    await stopHost();
+    console.log('Isolated Desktop initialized');
+  }
+  plugin('add', packaged);
+  assert.ok(await installed());
+  console.log('Installed', JSON.parse(await readFile(resolve(profileRoot, 'node_modules/dsh-yansu/package.json'))).version);
+  host = spawn(executable, args, {
+    cwd: scratch,
     env, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   const diagnostics = () => output.replace(/([?&]token=)[^\s]+/g, '$1[redacted]').slice(-4500);
-  host.stderr.on('data', part => { output += part.toString(); });
   const origin = await new Promise((done, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Harness startup timeout: ' + diagnostics())), 14000);
-    host.stdout.on('data', part => {
+    const timeout = setTimeout(() => reject(new Error('Harness startup timeout: ' + diagnostics())), 30000);
+    const listen = part => {
       output += part.toString();
-      const url = /^dsh web:\s+(https?:\/\/\S+)/m.exec(output)?.[1];
+      const url = (desktop ? /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/\S+)/ : /^dsh web:\s+(https?:\/\/\S+)/m).exec(output)?.[1];
       if (url) { clearTimeout(timeout); done(url); }
-    });
+    };
+    host.stdout.on('data', listen);
+    host.stderr.on('data', listen);
     host.on('exit', code => { clearTimeout(timeout); reject(new Error('Harness exited with status ' + code + '\n' + diagnostics())); });
   });
-  browser = await chromium.launch({ channel: process.env.YANSU_CHROME_CHANNEL ?? 'chrome', headless: true });
-  const page = await browser.newPage({ viewport: { width: 1472, height: 1080 }, locale: 'zh-CN', deviceScaleFactor: 1 });
-  page.setDefaultTimeout(18000);
+  let page;
+  if (desktop) {
+    browser = await chromium.connectOverCDP(origin);
+    const context = browser.contexts()[0];
+    for (let i = 0; i < 150; i++) {
+      const welcome = context.pages().find(item => item.url().endsWith('/welcome.html'));
+      if (welcome) {
+        await welcome.locator('#api-key').click();
+        await Promise.all([welcome.waitForEvent('close', { timeout: 10000 }), welcome.locator('#skip-key').click()]);
+      }
+      page = context.pages().find(item => item.url().startsWith('dsh-app://app/'));
+      if (page && await page.getByRole('button', { name: '研序', exact: true }).isVisible()) break;
+      await new Promise(done => setTimeout(done, 200));
+    }
+    console.log('Desktop windows', context.pages().map(item => item.url().split('?')[0]));
+    assert.ok(page, diagnostics());
+    await page.setViewportSize({ width: 1472, height: 1080 });
+  } else {
+    browser = await chromium.launch({ channel: process.env.YANSU_CHROME_CHANNEL ?? 'chrome', headless: true });
+    page = await browser.newPage({ viewport: { width: 1472, height: 1080 }, locale: 'zh-CN', deviceScaleFactor: 1 });
+    const anonymous = await fetch(new URL('/yansu/api?action=workspaces', origin), { redirect: 'manual' });
+    assert.ok([401, 403].includes(anonymous.status), '未登录请求应被拒绝，实际状态 ' + anonymous.status);
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+  }
+  page.setDefaultTimeout(35000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const button = (name, scope = page) => scope.getByRole('button', { name, exact: true });
@@ -110,9 +164,6 @@ try {
   }
   const screenshot = name => page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled' });
   const dialog = page.getByRole('dialog');
-  const anonymous = await fetch(new URL('/yansu/api?action=workspaces', origin), { redirect: 'manual' });
-  assert.ok([401, 403].includes(anonymous.status), '未登录请求应被拒绝，实际状态 ' + anonymous.status);
-  await page.goto(origin, { waitUntil: 'domcontentloaded' });
   const previewNotice = page.getByText('继续', { exact: true });
   try {
     await previewNotice.waitFor({ state: 'visible', timeout: 3500 });
@@ -140,12 +191,29 @@ try {
     await page.getByRole('textbox', { name: '本机目录' }).fill(workspacePath);
     await button('添加目录').click();
     await heading('这次想做什么？').waitFor();
+    const selectedWorkspace = page.getByRole('combobox', { name: '工作区' });
+    await page.waitForFunction(select => select.selectedOptions[0]?.textContent === '订单导出示例', await selectedWorkspace.elementHandle());
+    const workspaceId = await selectedWorkspace.inputValue();
+    const rejected = await page.evaluate(async workspace => {
+      const response = await fetch('/yansu/api?' + new URLSearchParams({ action: 'deliveryEdit', workspace, binding: 'stale' }),
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      return [response.status, (await response.json()).error];
+    }, workspaceId);
+    assert.equal(rejected[0], 409);
+    assert.match(rejected[1], /目录已变化/);
     await button('新建需求').click();
     await dialog.locator('input[type=file]').setInputFiles(upload);
     assert.equal(await dialog.locator('input[type=file]').evaluate(el =>
       getComputedStyle(el, '::file-selector-button').borderRadius), '8px');
     const field = dialog.getByRole('textbox', { name: 'PRD 正文' });
     await page.waitForFunction(el => el.value.includes('REQ-002'), await field.elementHandle());
+    if (!desktop) {
+      const draft = await field.inputValue();
+      await page.route(/\/yansu\/api\?action=versionDelivery&/, route => route.abort('internetdisconnected'), { times: 1 });
+      await page.locator('.ys [role=alert]').first().waitFor();
+      assert.equal(await field.inputValue(), draft);
+      console.log('Draft retained after interrupted poll');
+    }
     await screenshot('prd-import');
     await button('保存版本', dialog).click();
     await button('全选有建议的需求').waitFor();
@@ -194,6 +262,9 @@ try {
     const saved = JSON.parse(await readFile(resolve(workspacePath, '.yansu/delivery.json'), 'utf8'));
     const accepted = saved.versions[0];
     assert.equal(accepted.job, null);
+    const developer = accepted.history.find(row => row.phase === 'develop').sessionId;
+    assert.ok(accepted.rounds.every(round => round.sessionId !== developer));
+    console.log('v1', accepted.rounds.map(round => round.checks.map(check => check.result)));
     assert.equal(accepted.proofs[0].edited, true);
     assert.equal(accepted.rounds[1].checks.length, 4);
     assert.ok(accepted.rounds[1].checks.every(check => check.command.matched));
@@ -204,9 +275,23 @@ try {
     assert.notEqual(accepted.rounds[0].sessionId, accepted.rounds[1].sessionId);
     assert.ok(accepted.rounds[1].checks.every(check => check.result === 'PASS' && check.command.exitCode === 0));
     assert.ok(model.calls.some(call => call.phase === 'repair'));
-    const downloaded = page.waitForEvent('download');
-    await button('导出报告').click();
-    const markdown = await readFile(await (await downloaded).path(), 'utf8');
+    let markdown;
+    if (desktop) {
+      // Exercise the real report button but keep file handling in the isolated test.
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch });
+      await button('导出报告').click();
+      const report = resolve(scratch, 'yansu-v1.md');
+      for (let i = 0; i < 50 && !markdown; i++) {
+        await new Promise(done => setTimeout(done, 200));
+        markdown = await readFile(report, 'utf8').catch(() => null);
+      }
+      await cdp.detach();
+    } else {
+      const downloaded = page.waitForEvent('download');
+      await button('导出报告').click();
+      markdown = await readFile(await (await downloaded).path(), 'utf8');
+    }
     assert.match(markdown, /第 2 轮验收/);
     assert.match(markdown, /returns CSV header/);
     const codePath = resolve(workspacePath, 'src/export.js');
@@ -303,20 +388,30 @@ try {
     console.error('Local model calls:', model.calls);
     throw error;
   }
-  if (!process.env.YANSU_VERIFY_ONLY) await cp(screenshots, resolve(repo, 'docs/images/workflow'), {
+  if (!desktop && !process.env.YANSU_VERIFY_ONLY) await cp(screenshots, resolve(repo, 'docs/images/workflow'), {
     recursive: true, filter: file => !file.includes('/layout-'),
   });
-  console.log('已验证两版交付、独立需求增删改与恢复、实际测试与复验、变更提示、回归、缺证据拦截、人工核对、报告下载、宽窄布局和历史操作。');
+  verified = true;
+  console.log('已验证两版交付、独立需求增删改与恢复、实际测试与复验、变更提示、回归、缺证据拦截、人工核对、宽窄布局和历史操作。', desktop ? 'Desktop 报告下载通过。' : 'Web 报告下载通过。');
 } finally {
   await browser?.close();
+  await stopHost();
+  model.stop();
+  if (verified) {
+    plugin('remove', 'dsh-yansu');
+    assert.equal(await installed(), false);
+    console.log('Uninstalled dsh-yansu');
+  }
+  if (process.env.YANSU_KEEP_TEST_DATA) console.log('Isolated test files:', scratch);
+  else await rm(scratch, { recursive: true, force: true });
+}
+
+async function stopHost() {
   if (host && host.exitCode === null && host.signalCode === null) {
     const finished = new Promise(done => host.once('exit', done));
     host.kill('SIGTERM');
-    const timeout = setTimeout(() => host.kill('SIGKILL'), 1500);
+    const timeout = setTimeout(() => host.kill('SIGKILL'), 5000);
     await finished;
     clearTimeout(timeout);
   }
-  model.stop();
-  if (process.env.YANSU_KEEP_TEST_DATA) console.log('Isolated test files:', scratch);
-  else await rm(scratch, { recursive: true, force: true });
 }

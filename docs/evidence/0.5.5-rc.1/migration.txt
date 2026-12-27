@@ -1,0 +1,13 @@
+v2 -> v3, scheduled destination, old report PASS 2 workspaces 18 sessions
+Restart PASS
+Multi-directory read, write and report refused PASS
+Changed root refused stale edit and old session, replacement empty PASS
+Reassigned session rejected at both workspaces PASS
+Duplicate main directory refused PASS
+Original workspace and ledger unchanged 0f364d626a974f6266e9069f0145c05f115f4741d03453119cc5e186eb097cec f67ece50024f682bc786abb68aaab954099dd101f6bf0096daee385c54d3a11e
+workspace.json 0 [
+  "workspace (@deepseek-ai/dsh-workspace): StorageError: unit 'workspace': stored version 3 is not accepted by version 2"
+]
+schedule.json 0 [
+  "schedule (@deepseek-ai/dsh-schedule): StorageError: unit 'schedule': stored version 3 is not accepted by version 2"
+]
