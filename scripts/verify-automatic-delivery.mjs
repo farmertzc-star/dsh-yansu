@@ -13,6 +13,7 @@ const status = (value, expect) => `node -e "const fs = require('node:fs'); const
 export async function startLocalModel() {
   const calls = [];
   const verifyRuns = new Map();
+  let designBarrier;
   const server = createServer(async (req, res) => {
     if (req.method !== 'POST') return res.end(JSON.stringify({ data: [{ id: 'local-delivery' }] }));
     let text = '';
@@ -89,6 +90,7 @@ export async function startLocalModel() {
       console.log('Local verification result:', String(body.messages.at(-1).content).slice(-1000));
     }
     const next = sequence[existing.length];
+    if (phase === 'design' && designBarrier) await designBarrier;
     if (phase === 'repair' && !existing.length) await new Promise(resolve => setTimeout(resolve, 1600));
     if (phase && next) calls.push({ phase, runId, action: JSON.parse(next.arguments).action });
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -96,7 +98,19 @@ export async function startLocalModel() {
       id: 'local-delivery-chunk', object: 'chat.completion.chunk', created: 1, model: body.model,
       choices: [{ index: 0, delta, finish_reason }],
     }) + '\n\n');
-    if (next) {
+    if (messages.includes('研序只读工作事项')) {
+      if (body.tools?.length) throw new Error('只读分析不应提供工具。');
+      const found = messages.includes('UPDATE lock_timeout');
+      const free = messages.includes('完成自由任务');
+      emit({ role: 'assistant', content: JSON.stringify({
+        summary: free ? '授权检查发生在导出前。' : found ? '状态更新因等待锁超时而失败。' : '已收到支付回调，缺少更新结果。',
+        next: '仅覆盖样本，需核对重试记录。', question: found || free ? '' : '请提供消费日志。',
+        ...(messages.includes('单文件改动提案') && { content: '# 导出权限说明\n导出前检查用户权限。\n' }),
+        located: found, evidence: [{ id: found ? 'E2' : 'E1', quote: found ? 'UPDATE lock_timeout' : free ? '权限校验' : '支付成功',
+          observation: found ? '更新超时' : '用户描述' }],
+      }) });
+      emit({}, 'stop');
+    } else if (next) {
       emit({ role: 'assistant', tool_calls: [{ index: 0, id: 'local-' + existing.length, type: 'function', function: next }] });
       emit({}, 'tool_calls');
     } else {
@@ -106,5 +120,11 @@ export async function startLocalModel() {
     res.end('data: [DONE]\n\n');
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-  return { port: server.address().port, calls, stop: () => { server.close(); server.closeAllConnections(); } };
+  return { port: server.address().port, calls,
+    holdDesign() {
+      let release;
+      designBarrier = new Promise(resolve => { release = resolve; });
+      return () => { designBarrier = null; release(); };
+    },
+    stop: () => { server.close(); server.closeAllConnections(); } };
 }

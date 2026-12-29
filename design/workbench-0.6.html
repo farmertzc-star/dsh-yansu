@@ -1,0 +1,1756 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>研序 0.6 · 研发工作台</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f5f8f8;
+        --paper: #fff;
+        --ink: #192f36;
+        --muted: #587078;
+        --line: #dce6e7;
+        --accent: #116070;
+        --strong: #114f5c;
+        --soft: #e6f4f3;
+        --amber: #935a0a;
+        --sand: #fdf2d9;
+        --green: #08745c;
+        --mint: #e4f6ef;
+        --blue: #445f9e;
+        --sky: #eaf0fc;
+        --red: #ae3737;
+        --shadow: 0 4px 18px #163c4406;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.6 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          'Microsoft YaHei',
+          system-ui,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+        min-width: 0;
+      }
+      button,
+      select,
+      summary {
+        cursor: pointer;
+      }
+      button,
+      select,
+      .btn {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        padding: 8px 14px;
+        font-weight: 550;
+        line-height: 1.45;
+        transition: box-shadow 0.16s;
+      }
+      button:hover,
+      select:hover,
+      .btn:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+        background: var(--soft);
+      }
+      button:disabled {
+        opacity: 0.52;
+        cursor: default;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      summary:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible,
+      .btn:focus-within {
+        outline: 2px solid #26a199;
+        outline-offset: 2px;
+      }
+      .primary {
+        background: var(--accent);
+        color: white;
+        border-color: transparent;
+      }
+      .primary:hover {
+        background: var(--strong);
+        color: white;
+      }
+      .link,
+      .ghost {
+        background: none;
+        border-color: transparent;
+        padding: 5px 6px;
+        color: var(--accent);
+      }
+      .ghost {
+        color: var(--muted);
+      }
+      .ghost:hover,
+      .link:hover {
+        border-color: transparent;
+      }
+      .danger {
+        color: var(--red);
+      }
+      .ico {
+        flex-shrink: 0;
+        vertical-align: middle;
+      }
+      header {
+        background: var(--paper);
+        border-bottom: 1px solid var(--line);
+      }
+      .top,
+      main {
+        max-width: 1104px;
+        padding: 0 32px;
+        margin: auto;
+      }
+      .top,
+      .row,
+      .wrap,
+      nav,
+      .between,
+      .tag,
+      .logo,
+      .type {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .wrap,
+      .between {
+        flex-wrap: wrap;
+      }
+      .between {
+        justify-content: space-between;
+      }
+      .top {
+        height: 70px;
+        gap: 30px;
+      }
+      .logo {
+        padding: 0;
+        border: none;
+        gap: 9px;
+      }
+      .logo:hover {
+        background: none;
+      }
+      .logo > svg {
+        width: 87px;
+        height: auto;
+      }
+      .logo span {
+        font-size: 11px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+      nav {
+        height: 100%;
+        gap: 26px;
+      }
+      nav button {
+        height: 100%;
+        border: 0;
+        border-radius: 0;
+        padding: 0 3px;
+        color: var(--muted);
+        white-space: nowrap;
+        font-weight: 500;
+      }
+      nav button[aria-current] {
+        box-shadow: inset 0 -3px var(--accent);
+        color: var(--accent);
+        font-weight: 650;
+      }
+      nav button:hover {
+        background: none;
+      }
+      .workspace {
+        margin-left: auto;
+        gap: 10px;
+      }
+      .workspace label {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .workspace label svg {
+        position: absolute;
+        left: 12px;
+        color: var(--muted);
+        pointer-events: none;
+      }
+      .workspace select {
+        padding-left: 38px;
+        padding-right: 25px;
+        font-size: 13px;
+      }
+      .workspace .ghost {
+        font-size: 13px;
+      }
+      main {
+        padding-bottom: 25px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      h1 {
+        font-size: 26px;
+        line-height: 1.4;
+        letter-spacing: -0.5px;
+      }
+      h2 {
+        font-size: 18px;
+        line-height: 1.6;
+      }
+      h3 {
+        font-size: 15px;
+      }
+      small,
+      .muted,
+      footer {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      b,
+      strong {
+        font-weight: 600;
+      }
+      .hero {
+        position: relative;
+        padding: 44px 0 22px;
+      }
+      .hero h1 {
+        font-size: 30px;
+        letter-spacing: -0.8px;
+      }
+      .hero p {
+        margin-top: 6px;
+        color: var(--muted);
+      }
+      .art {
+        position: absolute;
+        bottom: 0;
+        right: 10px;
+        width: 320px;
+        height: 114px;
+        color: var(--accent);
+        pointer-events: none;
+      }
+      .card,
+      .list {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--paper);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+      .compose {
+        padding: 16px 20px;
+        border-color: #a7c8c9;
+        box-shadow:
+          0 5px 25px #17444e08,
+          0 1px 4px #17444e06;
+      }
+      .compose:focus-within {
+        border-color: var(--accent);
+      }
+      .modes {
+        gap: 6px;
+      }
+      .modes button {
+        font-weight: 500;
+        font-size: 13px;
+        padding: 7px 12px;
+      }
+      .modes .on {
+        background: var(--soft);
+        color: var(--accent);
+        font-weight: 650;
+      }
+      .compose textarea {
+        display: block;
+        border: 0;
+        padding: 17px 3px 6px;
+        font-size: 16px;
+        outline: 0;
+        resize: vertical;
+        min-height: 85px;
+        width: 100%;
+        background: none;
+      }
+      .compose .primary {
+        padding: 10px 19px;
+      }
+      .compose .between {
+        gap: 6px;
+      }
+      .compose .ghost,
+      .compose .link {
+        font-size: 13px;
+      }
+      .compose .tools {
+        gap: 6px;
+      }
+      .tools .link {
+        font-weight: 500;
+      }
+      .chips {
+        gap: 5px;
+      }
+      .chips button {
+        font-size: 12px;
+        padding: 4px 8px;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+      .heading {
+        margin: 28px 0 12px;
+        min-height: 30px;
+      }
+      .heading .link {
+        font-size: 13px;
+      }
+      .counter {
+        margin-left: 9px;
+        padding: 2px 7px;
+        background: #dde9eb;
+        color: #45646a;
+        border-radius: 7px;
+        font-size: 12px;
+        vertical-align: 2px;
+      }
+      .item {
+        padding: 17px 21px;
+        display: grid;
+        grid-template-columns: 41px minmax(0, 1fr) 132px 117px 65px;
+        align-items: center;
+        gap: 14px;
+        cursor: pointer;
+      }
+      .item + .item,
+      .rule {
+        border-top: 1px solid var(--line);
+      }
+      .item:hover {
+        background: var(--bg);
+      }
+      .item button {
+        padding: 6px 11px;
+        font-size: 13px;
+      }
+      .item h3 {
+        margin-bottom: 2px;
+      }
+      .item small {
+        display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .item time {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .symbol {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: var(--soft);
+        color: var(--accent);
+      }
+      .symbol.free,
+      .blue {
+        background: var(--sky);
+        color: var(--blue);
+      }
+      .symbol.prd,
+      .good {
+        background: var(--mint);
+        color: var(--green);
+      }
+      .tag {
+        display: inline-flex;
+        font-size: 12px;
+        font-weight: 550;
+        padding: 4px 10px;
+        border-radius: 20px;
+        gap: 6px;
+        justify-self: start;
+        background: var(--bg);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .tag:before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 6px;
+        background: currentColor;
+      }
+      .tag.wait,
+      .notice {
+        background: var(--sand);
+        color: var(--amber);
+      }
+      .tag.good {
+        background: var(--mint);
+        color: var(--green);
+      }
+      .tag.active {
+        background: var(--soft);
+        color: var(--accent);
+      }
+      .empty {
+        text-align: center;
+        color: var(--muted);
+        padding: 32px 10px;
+      }
+      .filters {
+        margin: 22px 0 14px;
+      }
+      .filters input {
+        flex: 1;
+        min-width: 150px;
+      }
+      input,
+      textarea,
+      select {
+        border: 1px solid var(--line);
+        background: var(--paper);
+        padding: 9px 12px;
+        border-radius: 8px;
+      }
+      textarea,
+      input {
+        width: 100%;
+      }
+      textarea {
+        vertical-align: middle;
+        resize: vertical;
+      }
+      ::placeholder {
+        color: #819398;
+      }
+      .title {
+        margin: 28px 0 22px;
+      }
+      .crumb {
+        margin: 23px 0 12px;
+      }
+      .crumb button {
+        padding-left: 0;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 2.1fr) minmax(260px, 1fr);
+        align-items: start;
+        gap: 18px;
+      }
+      .stack {
+        display: grid;
+        gap: 16px;
+        min-width: 0;
+      }
+      .pad {
+        padding: 22px;
+      }
+      .pad h2,
+      .pad h3 {
+        margin-bottom: 8px;
+      }
+      .pad p + p {
+        margin-top: 8px;
+      }
+      .notice,
+      .info {
+        padding: 14px 16px;
+        border-radius: 10px;
+        overflow-wrap: anywhere;
+      }
+      .info {
+        background: var(--soft);
+        color: var(--strong);
+      }
+      .rule {
+        padding-top: 14px;
+        margin-top: 14px;
+      }
+      .evidence {
+        margin-top: 16px;
+      }
+      .evidence summary {
+        color: var(--accent);
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .evidence p {
+        margin: 6px 0;
+      }
+      .pre,
+      pre {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        max-height: 260px;
+        overflow: auto;
+      }
+      pre {
+        font:
+          12px/1.65 ui-monospace,
+          monospace;
+        padding: 12px;
+        background: var(--bg);
+        border-radius: 8px;
+      }
+      .foot {
+        margin-top: 18px;
+      }
+      .timeline {
+        border-left: 1px solid var(--line);
+        padding-left: 20px;
+        margin: 16px 6px 0;
+      }
+      .timeline > div {
+        position: relative;
+        margin: 0 0 18px;
+      }
+      .timeline > div:before {
+        content: '';
+        position: absolute;
+        left: -25px;
+        top: 6px;
+        width: 9px;
+        height: 9px;
+        background: var(--green);
+        border-radius: 50%;
+        box-shadow: 0 0 0 4px var(--mint);
+      }
+      .timeline p {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .stage {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        padding: 5px;
+        gap: 4px;
+        margin-bottom: 20px;
+      }
+      .stage button {
+        padding: 13px 5px;
+        border: 0;
+        gap: 10px;
+      }
+      .stage i {
+        font-style: normal;
+        display: grid;
+        place-items: center;
+        border-radius: 9px;
+        width: 26px;
+        height: 26px;
+        background: var(--soft);
+        color: var(--accent);
+      }
+      .stage .selected {
+        background: #213c43;
+        color: white;
+      }
+      .stage small {
+        display: block;
+        font-weight: 400;
+        font-size: 12px;
+      }
+      .selected small {
+        color: #c6e7e2;
+      }
+      footer {
+        font-size: 12px;
+        text-align: center;
+        padding: 26px 0 0;
+      }
+      dialog {
+        color: var(--ink);
+        border: 1px solid var(--line);
+        background: var(--paper);
+        padding: 24px;
+        border-radius: 16px;
+        width: min(510px, 94vw);
+        max-height: 90dvh;
+        box-shadow: 0 20px 70px #09273523;
+      }
+      dialog::backdrop {
+        background: #112f3855;
+        backdrop-filter: blur(3px);
+      }
+      dialog .stack {
+        margin-top: 14px;
+        gap: 14px;
+      }
+      dialog label span {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 5px;
+      }
+      dialog select {
+        width: 100%;
+      }
+      dialog .foot {
+        justify-content: flex-end;
+      }
+      dialog ol {
+        padding-left: 22px;
+        margin: 0;
+      }
+      dialog li + li {
+        margin-top: 9px;
+      }
+      #toast {
+        position: fixed;
+        bottom: 24px;
+        max-width: 90%;
+        left: 50%;
+        transform: translateX(-50%);
+        border-radius: 10px;
+        color: white;
+        background: #203e45;
+        padding: 12px 20px;
+        z-index: 5;
+      }
+      #toast:empty {
+        display: none;
+      }
+      .err {
+        color: var(--red);
+        font-size: 13px;
+      }
+      .err:empty {
+        display: none;
+      }
+      .file {
+        position: relative;
+        overflow: hidden;
+      }
+      .file input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+      .file:focus-within {
+        outline: 2px solid var(--accent);
+      }
+      .hide,
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 870px) {
+        .top {
+          height: auto;
+          padding-top: 13px;
+          flex-wrap: wrap;
+          gap: 5px;
+        }
+        .workspace {
+          gap: 6px;
+        }
+        nav {
+          order: 3;
+          width: 100%;
+          height: 46px;
+        }
+        .item {
+          grid-template-columns: 40px minmax(0, 1fr) 108px 65px;
+        }
+        .item time {
+          display: none;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .art {
+          width: 240px;
+        }
+        .hero {
+          padding-top: 32px;
+        }
+      }
+      @media (max-width: 620px) {
+        .top,
+        main {
+          padding-inline: 16px;
+        }
+        .logo > svg {
+          width: 72px;
+        }
+        .logo span,
+        .art,
+        .workspace .helpword {
+          display: none;
+        }
+        .workspace select {
+          max-width: 152px;
+          padding-right: 8px;
+        }
+        .workspace .ghost {
+          padding: 6px;
+        }
+        nav {
+          gap: 22px;
+        }
+        .hero h1 {
+          font-size: 23px;
+        }
+        .hero {
+          padding: 23px 0 15px;
+        }
+        .hero p {
+          font-size: 13px;
+        }
+        .compose {
+          padding: 12px;
+        }
+        .compose .primary {
+          font-size: 13px;
+          padding: 9px 12px;
+        }
+        .modes {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+        .modes button {
+          padding: 6px 3px;
+        }
+        .compose .tools {
+          gap: 0;
+        }
+        .compose .tools .ghost,
+        .compose .tools .link {
+          padding: 4px;
+        }
+        .compose textarea {
+          font-size: 15px;
+          min-height: 103px;
+        }
+        .item {
+          padding: 14px 12px;
+          grid-template-columns: 32px minmax(0, 1fr) auto;
+          gap: 3px 10px;
+        }
+        .symbol {
+          width: 32px;
+          height: 32px;
+          border-radius: 9px;
+        }
+        .item .symbol {
+          grid-row: 1/3;
+          align-self: start;
+        }
+        .item .tag {
+          grid-column: 2;
+          grid-row: 2;
+          font-size: 11px;
+          padding: 2px 8px;
+        }
+        .item button {
+          grid-column: 3;
+          grid-row: 1/3;
+        }
+        .item h3 {
+          font-size: 14px;
+        }
+        .item small {
+          font-size: 12px;
+        }
+        .pad,
+        dialog {
+          padding: 16px;
+        }
+        .stage {
+          grid-template-columns: 1fr 1fr;
+        }
+        .stage button {
+          font-size: 13px;
+        }
+        .heading {
+          margin-top: 20px;
+        }
+        h1 {
+          font-size: 22px;
+        }
+        .title {
+          margin-top: 18px;
+        }
+        .filters input {
+          flex-basis: 100%;
+        }
+        .filters {
+          gap: 6px;
+        }
+        .filters select {
+          flex: 1;
+          padding: 8px;
+        }
+        .grid,
+        .stack {
+          gap: 12px;
+        }
+        .wrap,
+        .between {
+          gap: 8px;
+        }
+        .title .row {
+          flex-wrap: wrap;
+        }
+        .filters .ghost {
+          padding-inline: 2px;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --bg: #101a1e;
+          --paper: #18262b;
+          --ink: #e5eeef;
+          --muted: #a7bec2;
+          --line: #32484f;
+          --accent: #84dad4;
+          --strong: #a4e7df;
+          --soft: #1d4145;
+          --mint: #173e35;
+          --green: #8ddfc1;
+          --blue: #b7c9ff;
+          --sky: #263953;
+          --amber: #f4ce88;
+          --sand: #433624;
+          --red: #ffa59e;
+        }
+        .primary,
+        .primary:hover {
+          color: #0f3334;
+        }
+        .counter {
+          background: #263b42;
+          color: var(--muted);
+        }
+        .compose {
+          border-color: #39666d;
+        }
+        .art {
+          opacity: 0.65;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header id="top"></header>
+    <main id="content"></main>
+    <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+    <div id="toast" role="status"></div>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        main = $('#content'),
+        modal = $('#modal')
+      const escapeHTML = (v) =>
+        String(v ?? '').replace(
+          /[&<>"']/g,
+          (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+        )
+      const e = escapeHTML
+      const paths = {
+        find: '<circle cx="10.5" cy="10.5" r="7.3"/><path d="m16 16 5 5M7 11h2l1.5-3 1.5 5 1-2h2"/>',
+        free: '<path d="m14 4 6 6M4 20l4-1L21 6l-4-4L4 15Z M12 20h9"/>',
+        prd: '<path d="M5 3h10l4 4v14H5z M14 3v5h5M9 12h6m-6 4h4"/>',
+        auto: '<path d="m10 3 2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4ZM19 2v6m-3-3h6"/>',
+        folder: '<path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
+        help: '<circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.8q-1 .5-1 2M12 17h.01"/>',
+        next: '<path d="M4 12h16m-7-7 7 7-7 7"/>',
+        back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
+        clip: '<path d="m20 11-8 8A6 6 0 0 1 3.5 10.5l8-8A4 4 0 0 1 17.2 8L9 16a2 2 0 0 1-3-3l8-8"/>',
+        close: '<path d="M6 6l12 12M6 18 18 6"/>',
+        down: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+        check: '<path d="m4 12 5 5L20 6"/>',
+        shield: '<path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-5"/>',
+      }
+      function icon(name, size = 17) {
+        return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`
+      }
+      const brand = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 183 64" width="183" height="64" role="img" aria-labelledby="title" fill="none" stroke="currentColor" stroke-linejoin="round">
+  <title id="title">研序 · 分支汇流</title>
+  <svg width="64" height="64" viewBox="0 0 24 24" stroke-width="1.7" stroke-linecap="round">
+    <circle cx="5.5" cy="5.25" r="2.25"/>
+    <circle cx="18.5" cy="5.25" r="2.25"/>
+    <path d="M5.5 7.5v2.75L12 14l6.5-3.75V7.5M12 14v2.5"/>
+    <rect x="9.5" y="16.5" width="5" height="5" rx="0.9"/>
+  </svg>
+  <g stroke-width="3.7">
+    <g transform="translate(80 10)">
+      <path d="M2 6h18M11 6C10.2 14.2 7.1 20.1 1.4 25.5M7.6 39.8V22.4h10.1v14.2H7.6"/>
+      <path d="M23 6h21M21 21h25M29 6v13.5c0 10.9-2.1 17.5-8.4 22.7M39 6v36.4"/>
+    </g>
+    <g transform="translate(135 10)">
+      <path d="m23.2 1.6 4.2 6.1M45.6 10.2H8.9v14.6c0 7.7-2 13.1-6.6 18.2"/>
+      <path d="M15.8 17.7h24.6l-12 9.1M21.8 22.8l7.8 6M12.5 29h32l-5.6 6.7M28.7 29v10.2c0 2.4-1.3 3.8-3.6 3.8h-6"/>
+    </g>
+  </g>
+</svg>`
+      const art = `<svg class="art" viewBox="0 0 320 114" fill="none" aria-hidden="true"><defs><pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="currentColor" opacity=".17"/></pattern><linearGradient id="block" x2="1" y2="1"><stop stop-color="#61c9b3"/><stop offset="1" stop-color="#167082"/></linearGradient></defs>
+<rect fill="url(#dots)" x="0" y="23" width="320" height="91"/><g stroke="currentColor" stroke-width="1.5" opacity=".58"><path d="M8 96h68q14 0 14-14V64q0-14 14-14h37M52 74h72q13 0 13-13V40q0-12 12-12h59M178 87h51q13 0 13-13V57q0-12 12-12h48"/><path d="M107 114v-8q0-12 12-12h32M199 64h65q12 0 12 12v17h39" stroke-dasharray="4 5"/></g>
+<g stroke="currentColor" stroke-width="1.6" fill="var(--paper)"><circle cx="52" cy="74" r="5"/><circle cx="90" cy="74" r="4"/><circle cx="208" cy="28" r="4"/><circle cx="276" cy="93" r="5"/><rect x="250" y="39" width="12" height="12" rx="3" fill="#89dac7"/></g>
+<g stroke-linejoin="round" stroke-width="1.5" stroke="#247d83"><path fill="#baeee0" d="m140 73 39-22 39 22v12l-39 22-39-22z"/><path fill="#e6faf6" d="m140 73 39-22 39 22-39 22z"/><path d="M179 95v12"/><path fill="url(#block)" d="m140 51 39-22 39 22v12l-39 22-39-22z"/><path fill="#e1faf5" d="m140 51 39-22 39 22-39 22z"/><path d="M179 73v12"/><path fill="#b6ecdd" d="m140 31 39-22 39 22v10l-39 22-39-22z"/><path fill="#f3fffb" d="m140 31 39-22 39 22-39 22z"/><path d="M179 53v10"/></g>
+<path stroke="#12877a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="m165 31 11 6 18-12"/></svg>`
+      const types = { auto: '自动识别', find: '问题排查', free: '自由任务', prd: '需求开发' },
+        projects = ['订单中心', '空白工作区']
+      const examples = {
+        find: '支付成功后订单仍待支付，帮我排查一下原因。样本订单 A1024，今天 10:24 支付成功。',
+        free: '梳理订单导出的权限校验链路，标出关键代码位置。',
+        prd: '订单导出支持按支付状态筛选，保留现有的权限和日期限制。',
+      }
+      const log =
+        '10:24:09 worker event=EV42 order=A1024 UPDATE failed reason=lock_timeout\n10:29:00 audit EV42 retry=0 order=A1024 state=PENDING'
+      const done = (s) => ['已定位', '暂未定位', '已完成', '已交付', '已停止'].includes(s)
+      const active = (s) => ['排查中', '执行中', '开发中'].includes(s)
+      const key = 'yansu.demo.06.v1'
+      function fresh() {
+        return { stage: 2, version: 'V3', seq: 24, mode: 'auto', text: '', files: [], items: [] }
+      }
+      function seed() {
+        const db = [fresh(), fresh()]
+        db[0].items = [
+          {
+            id: 'W-024',
+            t: 'find',
+            title: '支付成功后订单仍待支付',
+            goal: examples.find,
+            s: '待补充',
+            note: '缺少一段消费日志',
+            time: '5 分钟前',
+          },
+          {
+            id: 'V3',
+            t: 'prd',
+            title: '订单导出 · v3',
+            goal: '增加支付状态筛选',
+            s: '待确认',
+            note: '开发计划已准备好',
+            time: '28 分钟前',
+          },
+          {
+            id: 'W-023',
+            t: 'free',
+            title: '梳理订单导出的权限校验链路',
+            goal: examples.free,
+            s: '待核对',
+            note: '已生成链路说明',
+            time: '今天 09:42',
+          },
+          {
+            id: 'W-022',
+            t: 'find',
+            title: '批量导出接口偶发超时',
+            goal: '排查导出接口在高峰期的超时原因。',
+            s: '已定位',
+            note: '已找到超时原因',
+            time: '昨天 17:36',
+            summary: '样本请求在获取连接时等待 30 秒，超过连接池等待上限。',
+            proof: '16:24:05 request=R17 pool.active=20 pool.max=20 wait=30000ms timeout',
+            limit: '仅确认 R17 的超时环节，尚需核对连接占用时长。',
+          },
+          {
+            id: 'V2',
+            t: 'prd',
+            title: '订单导出 · v2',
+            goal: '限制导出日期范围',
+            s: '已交付',
+            note: '本版 2 项、回归 1 项通过',
+            time: '昨天 15:12',
+          },
+          {
+            id: 'W-021',
+            t: 'free',
+            title: '整理退款状态流转说明',
+            goal: '梳理退款状态变化',
+            s: '已完成',
+            note: '已输出状态说明',
+            time: '12 月 24 日',
+            summary: '申请退款后进入处理中，渠道确认后进入退款成功或失败。',
+            proof: 'src/refund/state.ts · PROCESSING → SUCCESS | FAILED',
+            limit: '仅涵盖单笔全额退款。',
+          },
+        ]
+        return db
+      }
+      let db = seed(),
+        persistent = true
+      try {
+        db = JSON.parse(localStorage.getItem(key)) || db
+      } catch {
+        persistent = false
+      }
+      let project = 0,
+        ws = db[0],
+        view = 'home',
+        origin = 'home',
+        selected = '',
+        current,
+        filter = { q: '', t: '', s: '' },
+        lastScroll = 0,
+        timer,
+        launch
+      function save() {
+        try {
+          localStorage.setItem(key, JSON.stringify(db))
+        } catch {
+          persistent = false
+          const tip = $('#storage')
+          if (tip) tip.textContent = '仅本页有效，刷新可能丢失输入。'
+        }
+      }
+      function toast(msg) {
+        const el = $('#toast')
+        el.textContent = msg
+        clearTimeout(timer)
+        timer = setTimeout(() => (el.textContent = ''), 3200)
+      }
+      function btn(label, action, cls = '', extra = '') {
+        return `<button type="button" class="${cls}" data-do="${action}" ${extra}>${label}</button>`
+      }
+      function opts(dict, val) {
+        return Object.entries(dict)
+          .map(([k, v]) => `<option value="${k}" ${k === String(val) ? 'selected' : ''}>${v}</option>`)
+          .join('')
+      }
+      const get = (id) => ws.items.find((x) => x.id === id),
+        busy = () => ws.items.find((x) => active(x.s))
+      function tag(s) {
+        return `<span class="tag ${s.startsWith('待') ? 'wait' : active(s) ? 'active' : done(s) && !['暂未定位', '已停止'].includes(s) ? 'good' : ''}">${s}</span>`
+      }
+      function update(x, s, note) {
+        Object.assign(x, { s, note, time: '刚刚' })
+        ws.items = [x, ...ws.items.filter((i) => i.id !== x.id)]
+        save()
+      }
+      function show(title, html, actions = '') {
+        modal.innerHTML = `<div class="between"><h2 id="modalTitle">${title}</h2>${btn(icon('close'), 'close', 'ghost', 'aria-label="关闭"')}</div><div class="stack">${html}<div role="alert" class="err" id="error"></div></div><div class="wrap foot">${actions}</div>`
+        if (!modal.open) modal.showModal()
+      }
+      function render(scroll = true) {
+        const tab = view === 'detail' ? origin : view
+        $('#top').innerHTML =
+          `<div class="top">${btn(brand + '<span>0.6</span>', 'home', 'logo', 'aria-label="研序首页"')}<nav aria-label="主导航">${Object.entries(
+            { home: '工作台', records: '工作记录', prd: 'PRD 版本' },
+          )
+            .map(([id, name]) => btn(name, id, '', tab === id ? 'aria-current="page"' : ''))
+            .join(
+              '',
+            )}</nav><div class="row workspace"><label>${icon('folder')}<select id="project" aria-label="工作区">${opts(projects, project)}</select></label>${btn(icon('help') + '<span class="helpword">演示说明</span>', 'help', 'ghost', 'aria-label="演示说明"')}</div></div>`
+        main.innerHTML =
+          { home, records, prd, detail }[view]() +
+          `<footer>研序 0.6 · 离线交互原型　仅使用模拟数据，不连接项目或执行命令。<br><span id="storage">${persistent ? '演示记录保存在当前浏览器，请勿输入真实敏感信息。' : '仅本页有效，刷新可能丢失输入。'}</span></footer>`
+        if (scroll) window.scrollTo(0, 0)
+      }
+      function go(page) {
+        modal.close()
+        toast('')
+        view = page
+        render()
+      }
+      function openItem(id) {
+        const x = get(id)
+        if (!x) return
+        if (['home', 'records'].includes(view)) {
+          origin = view
+          lastScroll = window.scrollY
+        }
+        if (x.t === 'prd' && x.s !== '草稿') {
+          ws.version = id
+          save()
+          go('prd')
+          return
+        }
+        if (x.s === '草稿') {
+          confirmWork({ ...x, files: [...(x.files || [])] })
+          return
+        }
+        selected = id
+        go('detail')
+      }
+      function rows(items) {
+        return items
+          .map(
+            (x) =>
+              `<div class="item" data-do="open:${x.id}"><span class="symbol ${x.t}">${icon(x.t, 21)}</span><div><h3>${e(x.title)}</h3><small>${types[x.t]}　·　${e(x.s === '草稿' && !busy() ? '可开始' : x.note)}</small></div>${tag(x.s)}<time>${x.time}</time>${btn(done(x.s) ? '查看' : x.s === '待补充' ? '补充' : x.s === '待核对' ? '核对' : '继续', 'open:' + x.id, '', 'aria-label="' + e(x.title) + '，打开"')}</div>`,
+          )
+          .join('')
+      }
+      function home() {
+        const pending = ws.items
+          .filter((x) => !done(x.s))
+          .sort((a, b) => Number(active(b.s)) - Number(active(a.s)))
+        const ended = ws.items.filter((x) => done(x.s))
+        return `<div class="hero"><h1>今天想处理什么工作？</h1><p>描述目标，研序会建议合适的工作流程。</p>${art}</div>
+ <div class="card compose"><div class="wrap modes">${Object.keys(types)
+   .map((k) =>
+     btn(
+       icon(k) + types[k],
+       'mode:' + k,
+       'ghost ' + (k === ws.mode ? 'on' : ''),
+       'aria-pressed="' + (k === ws.mode) + '"',
+     ),
+   )
+   .join('')}</div>
+ <textarea id="goal" rows="2" maxlength="20000" aria-label="工作目标" placeholder="${{ auto: '描述一个问题、临时任务或新需求…', find: '发生了什么？可以附上时间、现象和脱敏日志…', free: '描述希望完成的任务和预期成果…', prd: '描述这次想新增或调整的功能…' }[ws.mode]}">${e(ws.text)}</textarea>
+ <div class="chips wrap" id="chips">${chips()}</div><div class="between"><div class="wrap tools"><label class="file btn ghost">${icon('clip')}添加资料<input aria-label="添加资料" type="file" multiple accept=".txt,.log,.md,.csv" id="files"></label>${btn('使用示例', 'example', 'link')}</div>${btn('开始工作 ' + icon('next'), 'start', 'primary', ws.text.trim() ? '' : 'disabled')}</div></div>
+ ${busy() ? `<div class="notice between foot">正在执行「${e(busy().title)}」，新工作可保存为草稿。${btn('查看占用事项', 'open:' + busy().id, 'link')}</div>` : ''}
+ <div class="between heading"><h2>进行中<span class="counter">${pending.length}</span></h2>${btn('全部记录 ' + icon('next', 15), 'all', 'link')}</div>
+ <div class="list">${rows(pending.slice(0, 5)) || '<div class="empty">还没有进行中的工作。输入目标，或使用示例开始。</div>'}</div>
+ ${ended.length ? '<div class="heading"><h2>最近结束</h2></div><div class="list">' + rows(ended.slice(0, 3)) + '</div>' : ''}`
+      }
+      function chips() {
+        return ws.files.map((f, i) => btn(e(f) + ' ×', 'remove:' + i)).join('')
+      }
+      function filtered() {
+        const a = ws.items.filter(
+          (x) =>
+            (!filter.t || x.t === filter.t) &&
+            (!filter.s || done(x.s) === (filter.s === 'done')) &&
+            (x.title + ' ' + x.id).toLowerCase().includes(filter.q.trim().toLowerCase()),
+        )
+        return a.length
+          ? rows(a)
+          : '<div class="empty">没有匹配的工作记录。' + btn('清除条件', 'clear', 'link') + '</div>'
+      }
+      function records() {
+        return `<div class="between title"><h1>工作记录</h1>${btn('新建工作', 'home', 'primary')}</div>
+ <div class="wrap filters"><input type="search" aria-label="搜索工作记录" placeholder="搜索标题或编号" id="query" value="${e(filter.q)}"><select aria-label="工作类型" id="typeFilter">${opts({ '': '全部类型', find: '问题排查', free: '自由任务', prd: '需求开发' }, filter.t)}</select><select id="statusFilter" aria-label="工作状态">${opts({ '': '全部状态', pending: '未结束', done: '已结束' }, filter.s)}</select>${btn('清除条件', 'clear', 'ghost')}</div><div class="list" id="results">${filtered()}</div>`
+      }
+      function suggest(s) {
+        return /为什么|异常|报错|问题|排查|原因|失败|超时|bug|先查/i.test(s)
+          ? 'find'
+          : /新功能|PRD|版本需求|新增功能/i.test(s)
+            ? 'prd'
+            : 'free'
+      }
+      function confirmWork(x) {
+        launch = x
+        const occupied = busy(),
+          t = x.t,
+          free = t === 'free'
+        show(
+          x.s === '草稿' ? '继续草稿' : '确认工作范围',
+          `
+ <div class="muted">${icon('folder')}　${projects[project]}　·　${x.auto ? '已根据描述建议类型，可更改' : '已手动指定类型'}</div>
+ <label><span>工作目标</span><textarea id="reviewGoal" rows="3" maxlength="20000">${e(x.goal)}</textarea></label>
+ ${x.files.length ? '<small>演示仅记录文件名，未读取内容　' + x.files.map(e).join('、') + '</small>' : ''}
+ <label><span>工作类型</span><select id="reviewType">${opts({ find: '问题排查', free: '自由任务', prd: '需求开发' }, t)}</select></label>
+ ${free ? '<label><span>执行范围</span><select id="access"><option value="read">只读分析</option><option value="write">允许本地改动</option></select></label><div id="writeFields" class="stack" hidden><label><span>允许修改的文件，每行一个</span><textarea rows="2" placeholder="docs/export.md" id="paths"></textarea></label><label><span>预期结果与检查方式</span><input id="verify" placeholder="生成说明并核对权限校验步骤"></label></div>' : ''}
+ <div class="info" id="scope">${scopeText(t)}</div>
+ ${occupied ? '<div class="notice">「' + e(occupied.title) + '」正在执行。保存草稿后，待执行结束再手动开始。' + btn('查看占用事项', 'open:' + occupied.id, 'link') + '</div>' : ''}
+ <small>离线演示使用预置案例或流程模板，不会读取项目或修改文件。</small>`,
+          (x.s === '草稿'
+            ? btn('删除草稿', 'delete:' + x.id, 'link danger')
+            : btn('返回修改', 'revise', 'ghost')) +
+            btn('保存草稿', 'draft', occupied ? 'primary' : '') +
+            (occupied
+              ? ''
+              : btn({ find: '开始排查', free: '开始任务', prd: '进入新建需求' }[t], 'launch', 'primary')),
+        )
+      }
+      function scopeText(t) {
+        return t === 'find'
+          ? '只读排查 · 仅检查项目和提供的资料，输出结论、证据和下一步建议，不会自动修复。'
+          : t === 'prd'
+            ? '转到现有 PRD 新建流程，先核对原文。不会自动升版或开发。'
+            : '只读分析 · 整理成果、引用与局限，不修改项目。'
+      }
+      function begin(draft) {
+        const x = launch,
+          t = x.t,
+          goal = $('#reviewGoal').value.trim(),
+          err = $('#error')
+        if (!goal) {
+          err.textContent = '请填写工作目标。'
+          return
+        }
+        if (!draft && busy()) {
+          err.textContent = '已有执行中的事项，请先保存草稿。'
+          return
+        }
+        const write = !draft && $('#access')?.value === 'write'
+        if (write) {
+          const paths = $('#paths')
+            .value.trim()
+            .split('\n')
+            .map((p) => p.trim())
+          if (
+            paths.some((p) => !p || /(^|\/)\.{1,2}(\/|$)|[\\:*?\[\]]|(^|\/)\.yansu(\/|$)|^\/|\/$/.test(p)) ||
+            !$('#verify').value.trim()
+          ) {
+            err.textContent = '请填写具体的项目相对文件路径和检查方式。'
+            return
+          }
+          x.paths = paths
+          x.verify = $('#verify').value.trim()
+        }
+        if (!draft && t === 'prd' && x.files.some((f) => !/\.(txt|md)$/i.test(f))) {
+          err.textContent = 'PRD 仅支持 Markdown 和纯文本，请先移除其他资料。'
+          return
+        }
+        const wasDraft = x.s === '草稿'
+        Object.assign(x, {
+          goal,
+          title: goal.split('\n')[0].slice(0, 40),
+          id: x.id || 'W-' + String(++ws.seq).padStart(3, '0'),
+        })
+        if (draft) {
+          update(x, '草稿', '尚未开始')
+        }
+        if (!wasDraft && !(t === 'prd' && !draft)) {
+          ws.text = ''
+          ws.mode = 'auto'
+          ws.files = []
+        }
+        save()
+        if (draft) {
+          go('home')
+          toast('草稿已保存，不会自动执行。')
+          return
+        }
+        if (t === 'prd') {
+          show(
+            '新建需求 · 原流程预览',
+            '<div class="info">已带入以下内容。原型仅预览交接，不创建真实版本。</div><div class="pre">' +
+              e(goal) +
+              '</div><small>' +
+              x.files.map(e).join('、') +
+              '</small>',
+            btn('返回', 'reconfirm') + btn('保存为草稿', 'prdDraft', 'primary'),
+          )
+          return
+        }
+        update(x, t === 'find' ? '排查中' : '执行中', '模拟执行中')
+        modal.close()
+        openItem(x.id)
+        schedule(x)
+      }
+      function schedule(x) {
+        const owner = ws
+        const run = (x.run = (x.run || 0) + 1)
+        save()
+        setTimeout(() => {
+          if (ws !== owner || run !== x.run || !active(x.s)) return
+          const needs = x.t === 'find' && !x.reply
+          update(
+            x,
+            needs ? '待补充' : '待核对',
+            needs ? '需要更多依据' : x.t === 'find' ? '请核对排查结论' : '请核对任务成果',
+          )
+          if (!modal.open && ['home', 'records', 'detail'].includes(view)) render(false)
+        }, 1250)
+      }
+      function result(x) {
+        const payment = x.goal === examples.find,
+          known = payment && x.reply === log,
+          find = x.t === 'find'
+        let summary = '',
+          limit = '',
+          proof = []
+        if (x.summary) {
+          summary = x.summary
+          limit = x.limit
+          proof = [['样本摘录', x.proof]]
+        } else if (payment) {
+          proof = [
+            [
+              '回调接收记录 · payment.log',
+              '10:24:08 order=A1024 payment=SUCCESS event=EV42 callback=200 queued=true',
+            ],
+          ]
+          for (const v of x.replies || []) proof.push(['用户补充 · 消费与审计记录', v])
+          summary = known
+            ? '订单 A1024 的支付回调已入队 [E1]。消费事件 EV42 时，更新订单状态的操作因等待锁超时而失败。截至 10:29 没有重试，订单仍为待支付 [E' +
+              proof.length +
+              ']。'
+            : '回调已接收，事件 EV42 已入队 [E1]。当前证据不足以确认订单状态未更新的原因。'
+          limit = known
+            ? '仅确认 A1024 这一笔。建议检查持锁事务及失败重试策略，再统计同类事件的影响范围。'
+            : '已排除该笔回调未送达。需要核对 EV42 的消费结果、重试记录及订单状态。无法判断其他订单是否受影响。'
+        } else if (x.paths) {
+          summary = '模拟改动清单\n' + x.paths.join('\n') + '\n预期与检查方式：' + x.verify
+          proof = [['演示检查记录', '仅模拟核对申报的文件范围，未在真实工作区写入或运行检查。']]
+          limit = '此处演示人工核对流程，实际交付还需核对文件差异和检查结果。'
+        } else if (x.goal === examples.free) {
+          summary =
+            '导出请求先经过登录校验，再检查订单导出权限。缺少 orders:export 时返回 403，请求不会进入 CSV 生成逻辑。'
+          proof = [
+            ['路由入口 · src/routes/orders.ts:42', 'GET /orders/export → requireLogin → checkExport → buildCsv'],
+            ['权限检查 · src/auth/export.ts:18', 'if (!user.can("orders:export")) return forbidden()'],
+          ]
+          limit = '只覆盖同步导出接口，后台批量任务需要单独核对。'
+        } else {
+          summary = find
+            ? '暂未定位。当前仅有问题描述，缺少可核对的直接证据。'
+            : '这是自定义目标的成果展示模板。实装后，这里将呈现任务对应的正文和来源。'
+          proof = [['用户目标', x.goal]]
+          for (const v of x.replies || []) proof.push(['用户补充', v])
+          limit = '离线原型无法分析任意输入。可在工作台使用示例，查看完整的模拟证据和结论。'
+        }
+        if (x.downgraded) {
+          summary = '用户保留判断，暂不确认根因。下列线索仍需复核。\n' + summary
+          limit = '请复核日志及重试链路。' + limit
+        }
+        return { summary, proof, limit, known: known || x.s === '已定位', payment }
+      }
+      function detail() {
+        const x = (current = get(selected)),
+          r = result(x),
+          find = x.t === 'find',
+          ended = done(x.s),
+          waiting = x.s === '待补充',
+          running = active(x.s),
+          paused = x.s === '已暂停',
+          stopped = x.s === '已停止'
+        const back = btn(icon('back') + (origin === 'home' ? '返回工作台' : '返回工作记录'), 'back', 'ghost')
+        const scope = x.paths ? '限定本地改动' : '只读 · 不修改项目'
+        let panel = ''
+        if (running || paused || stopped) {
+          panel = `<h2>${stopped ? '本次工作已停止' : paused ? '已暂停，进度已保存' : find ? '正在核对调查资料…' : '正在整理任务成果…'}</h2><p class="muted">${stopped ? '未生成完成结论，已记录的资料仍可查看。' : paused ? '继续前将重新核对工作区和执行范围。' : '模拟执行中，返回工作台不会中止当前事项。'}</p><div class="wrap foot">${running ? btn('暂停', 'pause') : paused ? btn('继续执行', 'resume', 'primary') : ''}${!ended ? btn('停止', 'stop', 'ghost danger') : ''}</div>`
+        } else if (waiting) {
+          panel = `<div class="notice"><h3>${r.payment ? '需要补充消费日志' : '需要补充调查资料'}</h3>${r.payment ? '已确认支付回调进入队列。请提供 10:24 至 10:29 事件 EV42 的消费结果与重试记录，判断状态更新是否成功。' : '请补充发生时间、脱敏日志或复现步骤，帮助判断问题出现在哪个环节。'}</div>
+ <div class="between foot"><b>补充信息</b>${r.payment ? btn('填入示例日志', 'sampleLog', 'link') : ''}</div>
+ <textarea id="reply" aria-label="补充信息" rows="4" maxlength="20000" placeholder="请使用演示资料，避免粘贴敏感信息…">${e(x.pending)}</textarea>
+ <div class="between foot">${btn('按现有证据结束', 'limited', 'ghost')}${btn('继续排查 ' + icon('next'), 'respond', 'primary')}</div>`
+        } else {
+          const conclusion = find ? (r.known ? '已定位' : '暂未定位') : '已完成'
+          panel = `<div class="between"><h2>${find ? '排查结论' : '任务成果'}</h2></div>
+ <div class="info"><h3>${find ? (ended ? x.s : '建议结论 · ' + conclusion) : x.paths ? '本地改动 · 模拟核对' : '成果摘要'}</h3><p class="pre">${e(r.summary)}</p></div>
+ <h3 class="foot">${find ? '适用范围与下一步' : '说明与局限'}</h3><p>${e(r.limit)}</p>
+ ${x.paths && !ended ? '<label><b>人工核对说明</b><textarea id="check" rows="2" placeholder="请填写演示核对记录">${e(x.checked)}</textarea></label>' : ''}
+ ${!ended ? `<div class="between rule">${find ? btn('继续补充', 'more', 'ghost') : btn('重新执行', 'resume', 'ghost')}${btn(icon('check') + (find ? '确认结束' : '确认完成'), 'finish', 'primary')}</div>` : ''}`
+        }
+        return `<div class="between crumb">${back}<small>${x.id}　/　${types[x.t]}</small></div>
+ <div class="between title"><h1>${e(x.title)}</h1><div class="wrap">${tag(x.s)}${ended && !stopped ? btn(icon('down') + '导出报告', 'download') : ''}</div></div>
+ <div class="grid"><div class="stack"><section class="card pad">${panel}</section>
+ ${!running && !paused && !stopped ? `<section class="card pad"><h2>证据与来源<span class="counter">${r.proof.length}</span></h2>${r.proof.map(([name, v], i) => `<details class="evidence" ${i === 0 ? 'open' : ''}><summary>E${i + 1}　${e(name)}</summary><small>第 ${x.reply ? i + 1 : 1} 轮 · 演示资料</small><pre>${e(v)}</pre></details>`).join('')}</section>` : ''}</div>
+ <aside class="stack"><section class="card pad"><h3>工作目标</h3><p class="pre">${e(x.goal)}</p>${x.files?.length ? '<p class="muted">' + x.files.map(e).join('、') + '</p>' : ''}<div class="rule row">${icon('shield')}${scope}</div><p class="muted">${e(x.paths?.join('、') || projects[project])}</p></section>
+ <section class="card pad"><h3>${find ? '排查过程' : '执行过程'}</h3><div class="timeline"><div><b>确认${find ? '问题' : '目标'}</b><p>${types[x.t]} · ${x.id}</p></div><div><b>${find ? '调查分析' : '执行任务'}</b><p>${r.payment ? '样本 A1024 · 回调已入队 [E1]' : running ? '正在执行' : stopped ? '执行终止' : '已记录本轮资料'}</p></div>
+ ${x.reply ? '<div><b>补充资料</b><p>第 ' + r.proof.length + ' 轮 · 用户补充 [E' + r.proof.length + ']</p></div>' : ''}<div><b>${x.s}</b><p>${e(x.note)}</p></div></div>
+ ${!ended && !running && !paused ? btn('停止本次工作', 'stop', 'ghost danger') : ended ? btn('删除记录', 'delete:' + x.id, 'ghost danger') : ''}</section></aside></div>`
+      }
+      function prd() {
+        const x = get(ws.version)
+        if (!x)
+          return (
+            '<div class="title"><h1>PRD 版本</h1></div><div class="card empty">这个工作区还没有版本。' +
+            btn('新建需求', 'newPrd', 'link') +
+            '</div>'
+          )
+        const stage = ws.stage,
+          old = x.id === 'V2',
+          ready = x.s === '已交付',
+          run = active(x.s)
+        const screens = [
+          [
+            '需求确认',
+            old ? '限制订单导出的日期跨度，保留权限检查。' : '增加支付状态筛选，不改变日期和权限限制。',
+            old ? '日期区间不超过 7 天' : '支持已支付和未支付两种状态',
+            '无导出权限时返回 403',
+          ],
+          [
+            '实现方案',
+            '在已有导出链路中扩展过滤条件。',
+            old ? '校验起止日期和跨度' : '在查询前校验支付状态枚举',
+            '复用现有权限校验入口',
+          ],
+          [
+            '开发计划',
+            '确认执行顺序、预计文件和验证范围。',
+            old ? '调整日期边界校验' : '在导出查询中增加支付状态条件',
+            '补充筛选与权限回归测试',
+          ],
+          [
+            '开发与验收',
+            ready ? '本版 2 项、回归 1 项通过。' : run ? '模拟开发正在占用工作区。' : '计划确认后才开始开发。',
+            old ? '日期边界用例' : '支付状态筛选用例',
+            '权限回归用例',
+          ],
+        ]
+        const a = screens[stage]
+        return `<div class="between title"><div class="wrap"><h1>PRD 版本</h1><select id="version" aria-label="选择版本">${opts({ V3: 'v3 · 订单导出', V2: 'v2 · 订单导出（历史）' }, x.id)}</select>${tag(x.s)}</div>${btn('新建需求', 'newPrd')}</div>
+ <div class="stage card">${screens.map(([title], i) => btn('<i>' + (ready || i < 2 ? '✓' : i + 1) + '</i><span>' + title + '<small>' + (ready || i < 2 ? '已完成' : i === 2 && !run ? '待确认' : i === 3 && run ? '执行中' : run ? '已确认' : '未开始') + '</small></span>', 'stage:' + i, stage === i ? 'selected' : '')).join('')}</div>
+ <div class="grid"><section class="card pad"><div class="between"><h2>${a[0]}</h2>${ready ? tag('已交付') : run ? btn('模拟结束开发', 'release', 'primary') : btn('模拟开始开发', 'occupy', 'primary')}</div><p class="muted">${a[1]}</p>${a
+   .slice(2)
+   .map((v, i) => '<div class="rule"><small>0' + (i + 1) + '</small><h3>' + v + '</h3></div>')
+   .join('')}</section>
+ <aside class="stack"><div class="card pad"><h3>版本资料</h3><p>${e(x.title)}</p><p>${x.goal}</p><p class="rule muted">原型保留四阶段浏览与占用演示。正式版沿用原有版本管理和验收流程。</p></div>${btn('返回工作台', 'home')}</aside></div>`
+      }
+      function finish(x, limited = false) {
+        const r = result(x),
+          find = x.t === 'find',
+          status = find ? (limited || !r.known ? '暂未定位' : '已定位') : '已完成'
+        if (x.paths && !$('#check')?.value.trim()) {
+          toast('请填写人工核对说明。')
+          return
+        }
+        if (x.paths) x.checked = $('#check').value
+        show(
+          '确认' + (find ? '结束排查' : '完成任务'),
+          `<div>${tag(status)}</div><p class="pre">${e(r.summary)}</p><p>${e(r.limit)}</p><small>确认后保留本次记录和证据，不会触发其他工作。</small>`,
+          btn('返回', 'close') +
+            (status === '已定位' ? btn('按暂未定位结束', 'complete:暂未定位') : '') +
+            btn('确认' + (find ? '结束' : '完成'), 'complete:' + status, 'primary'),
+        )
+      }
+      function download(x) {
+        const r = result(x)
+        const md = [
+          '# ' + x.title,
+          '> 研序 0.6 离线演示，使用模拟数据。请核对敏感内容后再分享。',
+          x.id + ' · ' + types[x.t] + ' · ' + x.s + ' · ' + x.time,
+          '## 目标',
+          x.goal,
+          '## 执行范围',
+          x.paths?.join('、') || '只读',
+          '## 结果',
+          r.summary,
+          '## 证据',
+          ...r.proof.map(
+            ([k, v], i) =>
+              '### E' +
+              (i + 1) +
+              ' ' +
+              k +
+              '\n\n' +
+              (k.startsWith('用户补充') && v !== log ? '用户补充原文已省略' : v),
+          ),
+          x.checked ? '人工核对：' + x.checked : '',
+          '## 局限与下一步',
+          r.limit,
+        ].join('\n\n')
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }))
+        a.download = 'yansu-' + x.id + '.md'
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+        toast('已生成模拟报告，分享前请检查敏感信息。')
+      }
+      function blocked() {
+        const x = busy()
+        if (!x) return false
+        show(
+          '工作区正在执行其他事项',
+          '<p>请等「' + e(x.title) + '」结束后再继续。当前工作已保留。</p>',
+          btn('返回', 'close') + btn('查看占用事项', 'open:' + x.id, 'primary'),
+        )
+        return true
+      }
+      function help() {
+        show(
+          '演示说明',
+          `<p class="info">本页是离线原型。仅预置案例有完整模拟结果，不读取附件内容，不执行真实操作。</p><ol><li><b>定位问题</b>　打开待补充的支付问题，填入示例日志，继续排查并核对依据。</li><li><b>证据不足</b>　从工作台使用排查示例，尝试按现有证据结束。</li><li><b>中途插入任务</b>　在 PRD 版本模拟开始开发，回到工作台保存草稿，再模拟结束开发。</li><li><b>自由任务</b>　选择自由任务并使用示例，核对成果后导出报告。</li></ol><small>演示记录仅存在本浏览器。请勿使用真实业务数据。</small>`,
+          btn('重置演示数据', 'reset', 'ghost danger') + btn('继续体验', 'close', 'primary'),
+        )
+      }
+      document.addEventListener('click', (ev) => {
+        const target = ev.target.closest('[data-do]')
+        if (!target || target.disabled) return
+        const [action, arg] = target.dataset.do.split(':'),
+          x = current
+        switch (action) {
+          case 'home':
+          case 'records':
+          case 'prd':
+            go(action)
+            break
+          case 'all':
+          case 'clear':
+            filter = { q: '', t: '', s: '' }
+            go('records')
+            break
+          case 'back':
+            go(origin)
+            window.scrollTo(0, lastScroll)
+            break
+          case 'open':
+            modal.close()
+            openItem(arg)
+            break
+          case 'close':
+            modal.close()
+            render(false)
+            break
+          case 'help':
+            help()
+            break
+          case 'reset':
+            show(
+              '重置演示数据',
+              '<p>两个演示工作区的输入和新增记录将被清除，恢复预置案例。</p>',
+              btn('取消', 'close') + btn('确认重置', 'resetNow', 'primary'),
+            )
+            break
+          case 'resetNow':
+            db = seed()
+            project = 0
+            ws = db[0]
+            filter = { q: '', t: '', s: '' }
+            save()
+            go('home')
+            break
+          case 'newPrd':
+            ws.mode = 'prd'
+            save()
+            go('home')
+            $('#goal').focus()
+            break
+          case 'mode':
+            ws.mode = arg
+            save()
+            render(false)
+            $('#goal').focus()
+            break
+          case 'remove':
+            ws.files.splice(Number(arg), 1)
+            save()
+            $('#chips').innerHTML = chips()
+            break
+          case 'example':
+            ws.text = examples[ws.mode] || examples.find
+            save()
+            render(false)
+            $('#goal').focus()
+            break
+          case 'start':
+            if (ws.text.trim())
+              confirmWork({
+                t: ws.mode === 'auto' ? suggest(ws.text) : ws.mode,
+                auto: ws.mode === 'auto',
+                goal: ws.text,
+                files: [...ws.files],
+              })
+            break
+          case 'revise':
+            ws.text = $('#reviewGoal').value
+            ws.mode = launch.t
+            save()
+            modal.close()
+            render(false)
+            break
+          case 'draft':
+          case 'launch':
+            begin(action === 'draft')
+            break
+          case 'reconfirm':
+            confirmWork(launch)
+            break
+          case 'prdDraft':
+            if (launch.s !== '草稿') {
+              ws.text = ''
+              ws.mode = 'auto'
+              ws.files = []
+            }
+            update(launch, '草稿', '尚未开始')
+            go('home')
+            break
+          case 'sampleLog':
+            $('#reply').value = x.pending = log
+            save()
+            break
+          case 'respond':
+            if (!$('#reply').value.trim()) {
+              toast('请填写补充信息，或按现有证据结束。')
+              break
+            }
+            if (blocked()) break
+            x.reply = $('#reply').value.trim()
+            ;(x.replies ??= []).push(x.reply)
+            x.pending = ''
+            update(x, '排查中', '核对补充资料')
+            render()
+            schedule(x)
+            break
+          case 'limited':
+            finish(x, true)
+            break
+          case 'finish':
+            finish(x)
+            break
+          case 'complete':
+            if (arg === '暂未定位' && result(x).known) x.downgraded = true
+            update(x, arg, '已核对 · ' + arg)
+            go('detail')
+            break
+          case 'more':
+            update(x, '待补充', '等待更多资料')
+            render()
+            break
+          case 'pause':
+            update(x, '已暂停', '已保留工作进度')
+            render(false)
+            break
+          case 'resume':
+            if (blocked()) break
+            update(x, x.t === 'free' ? '执行中' : '排查中', '继续执行')
+            render()
+            schedule(x)
+            break
+          case 'stop':
+            show(
+              '停止本次工作',
+              '<p>将保留现有记录。已执行的操作无法自动撤回。</p>',
+              btn('取消', 'close') + btn('确认停止', 'stopNow', 'danger'),
+            )
+            break
+          case 'stopNow':
+            update(x, '已停止', '用户停止')
+            go('detail')
+            break
+          case 'delete':
+            show(
+              '删除「' + e(get(arg).title) + '」',
+              '<p>将删除此事项的本地演示记录。项目文件、宿主会话与下载的报告不受影响。</p>',
+              btn('取消', 'close') + btn('确认删除', 'removeItem:' + arg, 'danger'),
+            )
+            break
+          case 'removeItem':
+            ws.items = ws.items.filter((i) => i.id !== arg)
+            save()
+            go(view === 'detail' ? origin : view)
+            break
+          case 'download':
+            download(x)
+            break
+
+          case 'stage':
+            ws.stage = Number(arg)
+            save()
+            render(false)
+            break
+          case 'occupy':
+            if (blocked()) break
+            update(get('V3'), '开发中', '开发与验收')
+            ws.stage = 3
+            save()
+            render()
+            break
+          case 'release':
+            update(get('V3'), '已交付', '模拟验收通过')
+            render()
+            toast('已释放工作区，草稿可手动开始。')
+            break
+        }
+      })
+      document.addEventListener('input', ({ target: t }) => {
+        if (t.id === 'goal') {
+          ws.text = t.value
+          $('[data-do="start"]').disabled = !t.value.trim()
+          save()
+        }
+        if (t.id === 'check') {
+          current.checked = t.value
+          save()
+        }
+        if (t.id === 'reply') {
+          current.pending = t.value
+          save()
+        }
+        if (t.id === 'query') {
+          filter.q = t.value
+          $('#results').innerHTML = filtered()
+        }
+      })
+      document.addEventListener('change', ({ target: t }) => {
+        switch (t.id) {
+          case 'project':
+            if (busy()) {
+              t.value = project
+              toast('请先结束当前工作区正在执行的事项。')
+              break
+            }
+            project = Number(t.value)
+            ws = db[project]
+            filter = { q: '', t: '', s: '' }
+            go('home')
+            break
+          case 'files':
+            for (const f of t.files) {
+              if (ws.files.length >= 3 || f.size > 1048576 || !/\.(txt|log|csv|md)$/i.test(f.name)) {
+                toast('限 3 个文件，单个不超过 1 MiB，支持 txt、log、csv、md。')
+                continue
+              }
+              ws.files.push(f.name)
+            }
+            t.value = ''
+            save()
+            $('#chips').innerHTML = chips()
+            break
+          case 'reviewType':
+            confirmWork({ ...launch, t: t.value, auto: false, goal: $('#reviewGoal').value })
+            break
+          case 'access':
+            $('#writeFields').hidden = t.value !== 'write'
+            $('#scope').textContent =
+              t.value === 'write' ? '仅允许确认的文件。演示不会实际写入。' : scopeText('free')
+            break
+          case 'typeFilter':
+          case 'statusFilter':
+            filter[t.id === 'typeFilter' ? 't' : 's'] = t.value
+            $('#results').innerHTML = filtered()
+            break
+          case 'version':
+            ws.version = t.value
+            save()
+            render()
+            break
+        }
+      })
+      document.addEventListener('keydown', (ev) => {
+        if (ev.target.id === 'goal' && (ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && !ev.isComposing) {
+          ev.preventDefault()
+          $('[data-do="start"]').click()
+        }
+      })
+      modal.addEventListener('cancel', () => render(false))
+      for (const data of db)
+        for (const x of data.items)
+          if (active(x.s) && x.t !== 'prd') {
+            x.s = '已暂停'
+            x.note = '演示已暂停，可手动继续'
+          }
+      save()
+      render()
+    </script>
+  </body>
+</html>

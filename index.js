@@ -1,3 +1,5 @@
+import { createWorkHost } from './lib/work-files.js';
+import { createWorkStore, modelForWork, workReport } from './lib/work-items.js';
 import { deliveryReport } from './lib/report.js';
 import { passedLine } from './lib/acceptance.js';
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools';
@@ -18,7 +20,7 @@ export const inject = ['tools', 'workspaceRegistry', 'workingDirectory', 'webSer
 const preparationActions = ['requirements', 'design', 'plan'];
 const actions = ['overview', 'initialize', 'importPrd', 'revisePrd', 'rules', ...preparationActions, 'diff', 'start', 'review'];
 const taskId = /^TASK-\d+$/;
-const writes = new Set(['deliveryEdit', 'runStart', 'runControl', 'runApprove', 'confirmApproval', 'sealTask', 'saveHandoff']);
+const writes = new Set(['workEdit', 'deliveryEdit', 'runStart', 'runControl', 'runApprove', 'confirmApproval', 'sealTask', 'saveHandoff']);
 const runControls = new Set(['pause', 'resume', 'stop', 'sendFailed']);
 
 const intakeActions = new Set(['create', 'update', 'organize']);
@@ -51,13 +53,13 @@ function send(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-async function readInput(req) {
+async function readInput(req, limit = 128 * 1024) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new ProjectError('请使用 JSON 提交运行请求。', 415);
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 128 * 1024) throw new ProjectError('运行请求过大。', 413);
+    if (size > limit) throw new ProjectError('运行请求过大。', 413);
     chunks.push(chunk);
   }
   try {
@@ -82,6 +84,13 @@ export function apply(ctx) {
   const assignments = new Map();
   const runs = createRunStore();
   const deliveries = createDeliveryStore();
+  const work = createWorkStore({
+    check: workspace => assertWorkspaceCurrent(ctx.workspaceRegistry, workspace),
+    model: () => modelForWork(ctx),
+    host: createWorkHost(ctx),
+    warn: (...args) => ctx.logger('yansu').warn(...args),
+  });
+  ctx.effect(() => () => work.dispose());
   const dispatching = new Set();
   const developmentKey = (task, session) => digest([task, session]);
   const activeAgent = id => (id && ctx.agents.get(id))?.status === 'running';
@@ -94,6 +103,14 @@ export function apply(ctx) {
       } catch (error) {
         selected.stale = true;
         selected.snapshotError = error.message;
+      }
+    }
+    if (selected?.readOnly) {
+      const current = activeVersion(data);
+      if (current?.rounds?.length && !current.job) {
+        const row = view.versions.find(v => v.id === current.id);
+        try { row.stale = await deliveryCandidate(path, current, signal) !== current.rounds.at(-1).candidate; }
+        catch { row.stale = true; }
       }
     }
     return view;
@@ -305,6 +322,7 @@ export function apply(ctx) {
         if (input.action === 'start' && input.expected && result.ready) {
           await runs.withoutActiveRun(workspace.root, async () => {
             await guardDelivery(workspace.root);
+            await work.idle(workspace);
             const assignment = assignments.get(workspace.id);
             if (assignment && (assignment.session !== session || assignment.taskId !== input.taskId)) {
               throw new ProjectError(`当前工作区正在分派 ${assignment.taskId}，请等待该会话结束后刷新。`, 409);
@@ -433,10 +451,34 @@ export function apply(ctx) {
         const workspace = resolveWorkspace(ctx.workspaceRegistry, ctx.workspaceRegistry.get(id), id);
         if (writes.has(action) || url.searchParams.has('binding')) assertBinding(workspace, url.searchParams.get('binding'));
         const body = async () => {
-          const input = await readInput(req);
+          const input = await readInput(req, action === 'workEdit' ? 20 * 1024 * 1024 : undefined);
           assertWorkspaceCurrent(ctx.workspaceRegistry, workspace);
           return input;
         };
+        if (action === 'workItems' || action === 'workReport') {
+          assertBinding(workspace, url.searchParams.get('binding'));
+          const view = await work.view(workspace, url.searchParams.get('item'),
+            action === 'workItems' ? url.searchParams.get('knownRevision') : undefined);
+          if (action === 'workReport') {
+            if (!view.item) throw new ProjectError('请选择事项。', 400);
+            return send(res, 200, { markdown: workReport(view.item) });
+          }
+          return send(res, 200, view);
+        }
+        if (action === 'workEdit') {
+          const input = await body();
+          const dispatch = ['start', 'resume', 'apply'].includes(input.action);
+          // All three execution paths enter the same per-root queue before taking a slot.
+          const result = dispatch ? await runs.withoutActiveRun(workspace.root, async () => {
+            await guardDelivery(workspace.root);
+            if (assignments.has(workspace.id) || (await openProject(workspace.root, abort.signal)).active.length) {
+              throw new ProjectError('工作区已有旧版开发任务，请先结束该任务。', 409);
+            }
+            abort.signal.throwIfAborted();
+            return work.edit(workspace, input);
+          }) : await work.edit(workspace, input);
+          return send(res, 200, { result });
+        }
         if (action === 'session') {
           assertWorkspaceCurrent(ctx.workspaceRegistry, workspace, url.searchParams.get('session'));
           return send(res, 200, { ok: true });
@@ -489,7 +531,10 @@ export function apply(ctx) {
               return changed;
             });
           };
-          if (dispatch) await runs.withoutActiveRun(workspace.root, edit);
+          if (dispatch) await runs.withoutActiveRun(workspace.root, async () => {
+            await work.idle(workspace);
+            await edit();
+          });
           else await edit();
           if (dispatch) queueDelivery(workspace, activeVersion(data));
           return send(res, 200, await workspaceDeliveryView(workspace.root, data, undefined, abort.signal));
@@ -523,6 +568,7 @@ export function apply(ctx) {
           const run = await runs.start(workspace.root, { mode, title, sessionId, baseline, binding: workspace.binding }, async () => {
             abort.signal.throwIfAborted();
             await guardDelivery(workspace.root);
+            await work.idle(workspace);
             assertWorkspaceCurrent(ctx.workspaceRegistry, workspace, sessionId);
             if (assignments.has(workspace.id) || project.active.length) throw new ProjectError('工作区已有开发任务，请先完成现有任务。', 409);
           });

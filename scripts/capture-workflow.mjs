@@ -10,6 +10,7 @@ const { chromium } = await import(process.env.YANSU_PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.YANSU_PLAYWRIGHT_MODULE).href : 'playwright');
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const desktop = process.env.YANSU_DESKTOP_APP;
+const readOnly = process.env.YANSU_TEST_READ_ONLY === '1';
 const profile = desktop ? 'desktop' : 'captures';
 const binary = desktop ? resolve(desktop, 'Contents/Resources/runtime/cli/bin/dsh') : process.env.YANSU_DSH_BIN ?? (process.platform === 'darwin'
   ? '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' : 'dsh');
@@ -17,7 +18,7 @@ const scratch = await realpath(await mkdtemp(resolve(tmpdir(), 'yansu-capture-')
 const screenshots = resolve(scratch, 'screenshots');
 const workspacePath = resolve(scratch, '订单导出示例');
 const env = { ...process.env, HOME: resolve(scratch, 'home'), DSH_HOME: resolve(scratch, 'harness'), DSH_TELEMETRY_MODE: 'DISABLED',
-  DSH_PERMISSION_MODE: 'workspace-write', YANSU_TEST_MODEL_KEY: 'local-test-only' };
+  DSH_PERMISSION_MODE: readOnly ? 'read-only' : 'workspace-write', YANSU_TEST_MODEL_KEY: 'local-test-only' };
 const model = await startLocalModel();
 let host;
 let browser;
@@ -182,7 +183,7 @@ try {
   } catch (error) {
     if (await loginNotice.isVisible()) throw error;
   }
-  try {
+  workflow: try {
     await button('研序').click();
     await page.locator('.ys-version-header select:enabled').waitFor();
     if (!(await heading('添加工作区').isVisible())) {
@@ -190,10 +191,112 @@ try {
     }
     await page.getByRole('textbox', { name: '本机目录' }).fill(workspacePath);
     await button('添加目录').click();
-    await heading('这次想做什么？').waitFor();
     const selectedWorkspace = page.getByRole('combobox', { name: '工作区' });
     await page.waitForFunction(select => select.selectedOptions[0]?.textContent === '订单导出示例', await selectedWorkspace.elementHandle());
+
+    await heading('今天想处理什么工作？').waitFor();
+    const nav = page.getByRole('navigation', { name: '研序导航' });
+    const go = name => button(name, nav).click();
+    const workGoal = page.getByRole('textbox', { name: '工作目标', exact: true });
+    await workGoal.fill('支付成功后订单仍待支付，请排查原因');
+    await button('开始工作').click();
+    await button('保存草稿', dialog).click();
+    await page.locator('.ys-work-row').filter({ hasText: '支付成功' }).click();
+    await button('开始排查', dialog).click({ timeout: 5000 });
+    await page.getByText('请提供消费日志。', { exact: true }).waitFor({ timeout: 12000 });
+    await page.getByRole('textbox', { name: '补充信息' }).fill('UPDATE lock_timeout');
+    await button('继续排查').click();
+    await button('确认已定位').click({ timeout: 12000 });
+    await button('确认', dialog).click();
+    await button('导出报告').waitFor();
+    await screenshot('work-result');
+    if (!desktop) {
+      const report = page.waitForEvent('download');
+      await button('导出报告').click();
+      const contents = await readFile(await (await report).path(), 'utf8');
+      assert.match(contents, /UPDATE lock_timeout/);
+      assert.match(contents, /第 2 轮/);
+    }
+    await go('工作台');
+    await button('自由任务').click();
+    await button('使用示例').click();
+    await button('开始工作').click();
+    await button('开始任务', dialog).click();
+    await button('确认完成').waitFor({ timeout: 12000 });
     const workspaceId = await selectedWorkspace.inputValue();
+    const sessions = () => page.evaluate(async workspace => {
+      const catalog = await (await fetch('/yansu/api?action=workspaces')).json();
+      return catalog.find(row => row.id === workspace).sessionIds;
+    }, workspaceId);
+    const initialSessions = await sessions();
+    const scope = dialog.getByRole('combobox', { name: '执行范围' });
+    for (const conflict of [true, false]) {
+      await go('工作台');
+      await button('自由任务').click();
+      await workGoal.fill('将权限校验流程整理到文档');
+      await button('开始工作').click();
+      const path = conflict ? 'docs/permission.md' : 'docs/permission-new.md';
+      const target = resolve(workspacePath, path);
+      if (readOnly) {
+        await dialog.getByText(/未提供可用的工作区写入权限/).waitFor({ timeout: 5000 });
+        assert.equal(await scope.count(), 0);
+        const refusal = await page.evaluate(async ({ workspace, path }) => {
+          const catalog = await (await fetch('/yansu/api?action=workspaces')).json();
+          const binding = catalog.find(row => row.id === workspace).binding;
+          const params = new URLSearchParams({ action: 'workEdit', workspace, binding });
+          const response = await fetch('/yansu/api?' + params, { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'start', requestId: crypto.randomUUID(), goal: '改动文档', kind: 'free',
+              model: 'yansu-local / local-delivery', write: true, path, verify: '核对权限说明' }) });
+          return [response.status, (await response.json()).error];
+        }, { workspace: workspaceId, path });
+        assert.equal(refusal[0], 409);
+        assert.match(refusal[1], /只读/);
+        assert.deepEqual(await sessions(), initialSessions);
+        await assert.rejects(readFile(target), { code: 'ENOENT' });
+        assert.deepEqual(errors, []);
+        break workflow;
+      }
+      const before = await sessions();
+      await scope.waitFor({ timeout: 5000 });
+      assert.equal(await scope.inputValue(), 'read');
+      await scope.selectOption('write');
+      await dialog.getByRole('textbox', { name: /目标文件/ }).fill(path);
+      await dialog.getByRole('textbox', { name: /预期与检查方式/ }).fill('核对权限说明');
+      await button('开始任务', dialog).click();
+      await button('应用文件改动').click({ timeout: 10000 });
+      await assert.rejects(readFile(target), { code: 'ENOENT' });
+      assert.deepEqual(await sessions(), before);
+      if (conflict) {
+        await writeFile(target, '预览后其他人保存的内容');
+        await button('确认', dialog).click();
+        await dialog.getByText(/文件已变化/).waitFor({ timeout: 5000 });
+        assert.equal(await readFile(target, 'utf8'), '预览后其他人保存的内容');
+        assert.deepEqual(await sessions(), before);
+        await button('取消', dialog).click();
+        await button('继续执行').click();
+        await button('应用文件改动').click({ timeout: 10000 });
+      }
+      await button('确认', dialog).click();
+      await button('确认完成').click({ timeout: 6000 });
+      assert.match(await readFile(target, 'utf8'), /导出前检查用户权限/);
+      await dialog.locator('textarea').fill('已核对权限检查描述。');
+      await button('确认', dialog).click();
+      await button('导出报告').waitFor();
+      if (!conflict) assert.deepEqual(await sessions(), before);
+      console.log('Confirmed sandboxed', conflict ? 'replacement after conflict' : 'creation', 'and manual review');
+    }
+    if (desktop) assert.equal((await sessions()).length, initialSessions.length + 1);
+    await go('工作记录');
+    await page.getByRole('searchbox', { name: '搜索工作记录' }).fill('支付成功');
+    assert.equal(await page.locator('.ys-work-row').count(), 1);
+    await go('工作台');
+    await button('需求开发').click();
+    await button('使用示例').click();
+    await button('开始工作').click();
+    await button('进入新建需求', dialog).click();
+    assert.match(await dialog.locator('textarea').inputValue(), /订单导出支持/);
+    await button('取消', dialog).click();
+    await heading('这次想做什么？').waitFor();
     const rejected = await page.evaluate(async workspace => {
       const response = await fetch('/yansu/api?' + new URLSearchParams({ action: 'deliveryEdit', workspace, binding: 'stale' }),
         { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
@@ -231,7 +334,30 @@ try {
     const readyBadge = page.getByText('需求就绪', { exact: true });
     await readyBadge.waitFor();
     await screenshot('workbench-overview');
-    await button('准备方案与计划').click();
+    const allowDesign = model.holdDesign();
+    try {
+      await button('准备方案与计划').click();
+      await go('工作台');
+      await button('问题排查').click();
+      await workGoal.fill('临时排查导出失败的原因');
+      await button('开始工作').click();
+      await button('查看占用事项', dialog).waitFor();
+      assert.equal(await button('开始排查', dialog).count(), 0);
+      await button('保存草稿', dialog).click();
+      await page.locator('.ys-work-row').filter({ hasText: '临时排查' }).waitFor();
+      const status = await page.evaluate(async workspace => {
+        const catalog = await (await fetch('/yansu/api?action=workspaces')).json();
+        const binding = catalog.find(row => row.id === workspace).binding;
+        const params = new URLSearchParams({ action: 'workEdit', workspace, binding });
+        const response = await fetch('/yansu/api?' + params, { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'start', requestId: crypto.randomUUID(), goal: '独立事项', kind: 'find', model: 'yansu-local / local-delivery' }) });
+        return [response.status, (await response.json()).error];
+      }, workspaceId);
+      assert.equal(status[0], 409);
+      assert.match(status[1], /PRD/);
+      await go('PRD 版本');
+      console.log('PRD slot rejects dispatch while accepting drafts');
+    } finally { allowDesign(); }
     await button('确认方案并开始开发').waitFor();
     await stage(1).click();
     await button('调整方案').waitFor();
@@ -240,6 +366,24 @@ try {
     await button('查看开发计划').click();
     await checkPalette();
     await screenshot('task-planning');
+    await go('工作台');
+    await heading('今天想处理什么工作？').waitFor();
+    await screenshot('work-home');
+    await page.setViewportSize({ width: 360, height: 870 });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.ys');
+      return el && el.clientWidth >= 300 && el.clientWidth <= 360;
+    }, undefined, { timeout: 5000 });
+    await screenshot('layout-home');
+    const widthCheck = await page.locator('.ys').first().evaluate(el => {
+      const right = el.getBoundingClientRect().right;
+      return [el.scrollWidth, el.clientWidth, ...Array.from(el.querySelectorAll('*')).filter(node => node.getBoundingClientRect().right > right + 1)
+        .slice(0, 12).map(node => [node.tagName, node.className, node.getBoundingClientRect().right])];
+    });
+    assert.ok(widthCheck[0] <= widthCheck[1], '工作台溢出 ' + JSON.stringify(widthCheck));
+    await page.setViewportSize({ width: 1472, height: 1080 });
+    await go('PRD 版本');
+    assert.equal(await stage(2).getAttribute('aria-current'), 'step');
     await button('编辑用例 REQ-001/1').click();
     assert.match(await dialog.getByRole('textbox').inputValue(), /accepts 31/);
     await button('保存用例', dialog).click();
@@ -388,11 +532,12 @@ try {
     console.error('Local model calls:', model.calls);
     throw error;
   }
-  if (!desktop && !process.env.YANSU_VERIFY_ONLY) await cp(screenshots, resolve(repo, 'docs/images/workflow'), {
+  if (!readOnly && !desktop && !process.env.YANSU_VERIFY_ONLY) await cp(screenshots, resolve(repo, 'docs/images/workflow'), {
     recursive: true, filter: file => !file.includes('/layout-'),
   });
   verified = true;
-  console.log('已验证两版交付、独立需求增删改与恢复、实际测试与复验、变更提示、回归、缺证据拦截、人工核对、宽窄布局和历史操作。', desktop ? 'Desktop 报告下载通过。' : 'Web 报告下载通过。');
+  if (readOnly) console.log('只读模式验证通过，界面与服务端均拒绝写入。');
+  else console.log('已验证两版交付、独立需求增删改与恢复、实际测试与复验、变更提示、回归、缺证据拦截、人工核对、宽窄布局和历史操作。', desktop ? 'Desktop 报告下载通过。' : 'Web 报告下载通过。');
 } finally {
   await browser?.close();
   await stopHost();
