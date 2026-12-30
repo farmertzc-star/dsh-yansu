@@ -198,8 +198,31 @@ try {
     const nav = page.getByRole('navigation', { name: '研序导航' });
     const go = name => button(name, nav).click();
     const workGoal = page.getByRole('textbox', { name: '工作目标', exact: true });
+    async function checkComposer() {
+      await button('自由任务').click();
+      assert.equal(await button('自由任务').getAttribute('aria-pressed'), 'true');
+      assert.match(await workGoal.getAttribute('placeholder'), /期望的产出/);
+      await workGoal.focus();
+      const focus = await workGoal.evaluate(el => {
+        const card = el.closest('.ys-compose');
+        const modes = card.querySelector('.ys-work-modes');
+        const input = getComputedStyle(el);
+        return {
+          gap: el.getBoundingClientRect().top - modes.getBoundingClientRect().bottom,
+          inner: input.outlineStyle !== 'none' || parseFloat(input.borderTopWidth) > 0,
+          outer: getComputedStyle(card).borderTopColor === getComputedStyle(modes.querySelector('[aria-pressed=true]')).color,
+        };
+      });
+      assert.ok(focus.gap >= 12 && !focus.inner && focus.outer, '输入焦点与工作类型重叠 ' + JSON.stringify(focus));
+      await workGoal.press('Shift+Tab');
+      assert.ok(await button('需求开发').evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'));
+      await workGoal.focus();
+    }
+    assert.ok(await button('确认工作范围').isDisabled());
+    await checkComposer();
+    await button('自动识别').click();
     await workGoal.fill('支付成功后订单仍待支付，请排查原因');
-    await button('开始工作').click();
+    await button('确认工作范围').click();
     await button('保存草稿', dialog).click();
     await page.locator('.ys-work-row').filter({ hasText: '支付成功' }).click();
     await button('开始排查', dialog).click({ timeout: 5000 });
@@ -220,7 +243,7 @@ try {
     await go('工作台');
     await button('自由任务').click();
     await button('使用示例').click();
-    await button('开始工作').click();
+    await button('确认工作范围').click();
     await button('开始任务', dialog).click();
     await button('确认完成').waitFor({ timeout: 12000 });
     const workspaceId = await selectedWorkspace.inputValue();
@@ -234,7 +257,7 @@ try {
       await go('工作台');
       await button('自由任务').click();
       await workGoal.fill('将权限校验流程整理到文档');
-      await button('开始工作').click();
+      await button('确认工作范围').click();
       const path = conflict ? 'docs/permission.md' : 'docs/permission-new.md';
       const target = resolve(workspacePath, path);
       if (readOnly) {
@@ -292,7 +315,7 @@ try {
     await go('工作台');
     await button('需求开发').click();
     await button('使用示例').click();
-    await button('开始工作').click();
+    await button('确认工作范围').click();
     await button('进入新建需求', dialog).click();
     assert.match(await dialog.locator('textarea').inputValue(), /订单导出支持/);
     await button('取消', dialog).click();
@@ -340,7 +363,7 @@ try {
       await go('工作台');
       await button('问题排查').click();
       await workGoal.fill('临时排查导出失败的原因');
-      await button('开始工作').click();
+      await button('确认工作范围').click();
       await button('查看占用事项', dialog).waitFor();
       assert.equal(await button('开始排查', dialog).count(), 0);
       await button('保存草稿', dialog).click();
@@ -369,18 +392,39 @@ try {
     await go('工作台');
     await heading('今天想处理什么工作？').waitFor();
     await screenshot('work-home');
+    await checkComposer();
+    await screenshot('layout-home-focus');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await checkComposer();
+    await screenshot('layout-home-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
     await page.setViewportSize({ width: 360, height: 870 });
     await page.waitForFunction(() => {
       const el = document.querySelector('.ys');
       return el && el.clientWidth >= 300 && el.clientWidth <= 360;
     }, undefined, { timeout: 5000 });
+    await checkComposer();
     await screenshot('layout-home');
+    const fileName = '订单导出权限核对清单-导出字段与权限对照表-2026-12-30.md';
+    await page.locator('.ys-compose input[type=file]').setInputFiles({
+      name: fileName, mimeType: 'text/markdown', buffer: Buffer.from('核对订单导出权限'),
+    });
+    const removeFile = button('移除 ' + fileName);
+    await removeFile.waitFor();
+    await button('使用示例').click();
+    assert.ok(await workGoal.evaluate(el => el.matches(':focus') && el.value.length > 0));
+    const fileBox = await removeFile.boundingBox();
+    assert.ok(fileBox.y + fileBox.height <= (await button('添加资料').boundingBox()).y, '附件不应挤占工具栏');
+    await screenshot('layout-home-files');
     const widthCheck = await page.locator('.ys').first().evaluate(el => {
       const right = el.getBoundingClientRect().right;
       return [el.scrollWidth, el.clientWidth, ...Array.from(el.querySelectorAll('*')).filter(node => node.getBoundingClientRect().right > right + 1)
         .slice(0, 12).map(node => [node.tagName, node.className, node.getBoundingClientRect().right])];
     });
     assert.ok(widthCheck[0] <= widthCheck[1], '工作台溢出 ' + JSON.stringify(widthCheck));
+    await removeFile.click();
+    await removeFile.waitFor({ state: 'detached' });
+    await workGoal.fill('');
     await page.setViewportSize({ width: 1472, height: 1080 });
     await go('PRD 版本');
     assert.equal(await stage(2).getAttribute('aria-current'), 'step');

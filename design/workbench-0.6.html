@@ -7,14 +7,14 @@
     <style>
       :root {
         color-scheme: light;
-        --bg: #f5f8f8;
+        --bg: #f5f8fa;
         --paper: #fff;
-        --ink: #192f36;
-        --muted: #587078;
-        --line: #dce6e7;
-        --accent: #116070;
-        --strong: #114f5c;
-        --soft: #e6f4f3;
+        --ink: #182b37;
+        --muted: #536779;
+        --line: #dfe7ec;
+        --accent: #086d73;
+        --strong: #07595e;
+        --soft: #e6f0f1;
         --amber: #935a0a;
         --sand: #fdf2d9;
         --green: #08745c;
@@ -249,10 +249,10 @@
       }
       .hero {
         position: relative;
-        padding: 44px 0 22px;
+        padding: 29px 0 20px;
       }
       .hero h1 {
-        font-size: 30px;
+        font-size: 26px;
         letter-spacing: -0.8px;
       }
       .hero p {
@@ -261,10 +261,10 @@
       }
       .art {
         position: absolute;
-        bottom: 0;
-        right: 10px;
-        width: 320px;
-        height: 114px;
+        bottom: 12px;
+        right: 12px;
+        width: 214px;
+        height: auto;
         color: var(--accent);
         pointer-events: none;
       }
@@ -277,17 +277,16 @@
         overflow: hidden;
       }
       .compose {
-        padding: 16px 20px;
-        border-color: #a7c8c9;
-        box-shadow:
-          0 5px 25px #17444e08,
-          0 1px 4px #17444e06;
+        padding: 16px 18px 12px;
+        box-shadow: 0 3px 12px #1c435408;
       }
-      .compose:focus-within {
+      .compose:has(textarea:focus) {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
         border-color: var(--accent);
       }
       .modes {
         gap: 6px;
+        margin-bottom: 12px;
       }
       .modes button {
         font-weight: 500;
@@ -302,19 +301,33 @@
       .compose textarea {
         display: block;
         border: 0;
-        padding: 17px 3px 6px;
+        padding: 4px 2px 10px;
         font-size: 16px;
-        outline: 0;
         resize: vertical;
         min-height: 85px;
         width: 100%;
         background: none;
       }
+      .compose:has(textarea:focus) textarea:focus {
+        outline: none;
+      }
       .compose .primary {
-        padding: 10px 19px;
+        padding: 8px 16px;
+        background: #086d73;
+        color: white;
+      }
+      .compose .primary:hover:enabled {
+        background: #07595e;
+      }
+      .compose .primary:disabled {
+        background: var(--bg);
+        color: var(--muted);
+        opacity: 1;
       }
       .compose .between {
         gap: 6px;
+        border-top: 1px solid var(--line);
+        padding-top: 11px;
       }
       .compose .ghost,
       .compose .link {
@@ -352,7 +365,7 @@
         vertical-align: 2px;
       }
       .item {
-        padding: 17px 21px;
+        padding: 13px 18px;
         display: grid;
         grid-template-columns: 41px minmax(0, 1fr) 132px 117px 65px;
         align-items: center;
@@ -389,18 +402,19 @@
         width: 40px;
         height: 40px;
         border-radius: 12px;
-        background: var(--soft);
-        color: var(--accent);
+        background: var(--bg);
+        color: var(--muted);
       }
-      .symbol.free,
       .blue {
         background: var(--sky);
         color: var(--blue);
       }
-      .symbol.prd,
       .good {
         background: var(--mint);
         color: var(--green);
+      }
+      .item .tag {
+        border-radius: 6px;
       }
       .tag {
         display: inline-flex;
@@ -841,14 +855,14 @@
       @media (prefers-color-scheme: dark) {
         :root {
           color-scheme: dark;
-          --bg: #101a1e;
-          --paper: #18262b;
-          --ink: #e5eeef;
-          --muted: #a7bec2;
-          --line: #32484f;
-          --accent: #84dad4;
+          --bg: #121a21;
+          --paper: #1b252d;
+          --ink: #edf4f7;
+          --muted: #afc1cf;
+          --line: #34434f;
+          --accent: #6bddda;
           --strong: #a4e7df;
-          --soft: #1d4145;
+          --soft: #174347;
           --mint: #173e35;
           --green: #8ddfc1;
           --blue: #b7c9ff;
@@ -864,9 +878,6 @@
         .counter {
           background: #263b42;
           color: var(--muted);
-        }
-        .compose {
-          border-color: #39666d;
         }
         .art {
           opacity: 0.65;
@@ -1120,8 +1131,8 @@
           .filter((x) => !done(x.s))
           .sort((a, b) => Number(active(b.s)) - Number(active(a.s)))
         const ended = ws.items.filter((x) => done(x.s))
-        return `<div class="hero"><h1>今天想处理什么工作？</h1><p>描述目标，研序会建议合适的工作流程。</p>${art}</div>
- <div class="card compose"><div class="wrap modes">${Object.keys(types)
+        return `<div class="hero"><h1>今天想处理什么工作？</h1><p>描述目标，研序会推荐合适的工作流程。</p>${art}</div>
+ <div class="card compose"><div class="wrap modes" role="group" aria-label="工作类型">${Object.keys(types)
    .map((k) =>
      btn(
        icon(k) + types[k],
@@ -1131,8 +1142,8 @@
      ),
    )
    .join('')}</div>
- <textarea id="goal" rows="2" maxlength="20000" aria-label="工作目标" placeholder="${{ auto: '描述一个问题、临时任务或新需求…', find: '发生了什么？可以附上时间、现象和脱敏日志…', free: '描述希望完成的任务和预期成果…', prd: '描述这次想新增或调整的功能…' }[ws.mode]}">${e(ws.text)}</textarea>
- <div class="chips wrap" id="chips">${chips()}</div><div class="between"><div class="wrap tools"><label class="file btn ghost">${icon('clip')}添加资料<input aria-label="添加资料" type="file" multiple accept=".txt,.log,.md,.csv" id="files"></label>${btn('使用示例', 'example', 'link')}</div>${btn('开始工作 ' + icon('next'), 'start', 'primary', ws.text.trim() ? '' : 'disabled')}</div></div>
+ <textarea id="goal" rows="2" maxlength="20000" aria-label="工作目标" placeholder="${{ auto: '描述问题、任务或需求，研序会推荐工作类型…', find: '遇到了什么问题？请补充复现步骤、报错信息或日志…', free: '描述要完成的任务和期望的产出，例如整理一份权限核对清单…', prd: '描述使用场景、目标用户和验收条件…' }[ws.mode]}">${e(ws.text)}</textarea>
+ <div class="chips wrap" id="chips">${chips()}</div><div class="between"><div class="wrap tools"><label class="file btn ghost">${icon('clip')}添加资料<input aria-label="添加资料" type="file" multiple accept=".txt,.log,.md,.csv" id="files"></label>${btn('使用示例', 'example', 'link')}</div>${btn('确认工作范围 ' + icon('next'), 'start', 'primary', ws.text.trim() ? '' : 'disabled')}</div></div>
  ${busy() ? `<div class="notice between foot">正在执行「${e(busy().title)}」，新工作可保存为草稿。${btn('查看占用事项', 'open:' + busy().id, 'link')}</div>` : ''}
  <div class="between heading"><h2>进行中<span class="counter">${pending.length}</span></h2>${btn('全部记录 ' + icon('next', 15), 'all', 'link')}</div>
  <div class="list">${rows(pending.slice(0, 5)) || '<div class="empty">还没有进行中的工作。输入目标，或使用示例开始。</div>'}</div>

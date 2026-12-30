@@ -657,6 +657,12 @@ window.__ModuleLoader__.load({
     }
 
     const workKinds = { auto: '自动识别', find: '问题排查', free: '自由任务', prd: '需求开发' };
+    const workHints = {
+      auto: '描述问题、任务或需求，研序会推荐工作类型…',
+      find: '遇到了什么问题？请补充复现步骤、报错信息或日志…',
+      free: '描述要完成的任务和期望的产出，例如整理一份权限核对清单…',
+      prd: '描述使用场景、目标用户和验收条件…',
+    };
     const workStates = {
       draft: ['草稿', 'neutral'], running: ['执行中', 'active'], pausing: ['暂停中', 'pending'], stopping: ['停止中', 'pending'],
       waiting: ['待补充', 'pending'], review: ['待核对', 'pending'], paused: ['已暂停', 'neutral'], error: ['执行异常', 'danger'],
@@ -670,6 +676,7 @@ window.__ModuleLoader__.load({
       free: 'm14 4 6 6M4 20l4-1L21 6l-4-4L4 15Z M12 20h9',
       prd: 'M5 3h10l4 4v14H5z M14 3v5h5M9 12h6m-6 4h4',
       clip: 'm20 11-8 8A6 6 0 0 1 3.5 10.5l8-8A4 4 0 0 1 17.2 8L9 16a2 2 0 0 1-3-3l8-8',
+      example: 'M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8ZM9 20h6m-5 3h4',
       next: 'M4 12h16m-7-7 7 7-7 7',
     };
     function workIcon(name, size = 17) {
@@ -761,7 +768,7 @@ window.__ModuleLoader__.load({
       h('h2', null, title), children);
     }
 
-    function WorkFiles({ files, update, disabled, onReading }) {
+    function WorkFiles({ files, update, disabled, onReading, children }) {
       const picker = useRef(null);
       const [error, setError] = useState('');
       const [reading, setReading] = useState(false);
@@ -785,13 +792,18 @@ window.__ModuleLoader__.load({
         setReading(false);
         onReading(false);
       }
-      return h('div', { className: 'ys-actions' },
+      const pickerControls = h(Fragment, null,
         h('input', { ref: picker, type: 'file', multiple: true, hidden: true, accept: '.log,.txt,.md,.csv', onChange: add }),
         button(h(Fragment, null, workIcon('clip'), reading ? '读取中' : '添加资料'),
-          { className: 'ys-quiet', disabled: disabled || reading, onClick: () => picker.current.click() }),
+          { className: 'ys-quiet', disabled: disabled || reading, onClick: () => picker.current.click() }));
+      const attachments = h(Fragment, null,
         files.map((f, i) => button(f.name + ' ×', { key: i, disabled: disabled || reading, 'aria-label': '移除 ' + f.name,
           onClick: () => update(files.filter((_, n) => n !== i)) })),
         error && h('small', { className: 'ys-error', role: 'alert' }, error));
+      if (!children) return h('div', { className: 'ys-actions' }, pickerControls, attachments);
+      return h(Fragment, null,
+        (files.length > 0 || error) && h('div', { className: 'ys-actions ys-compose-files' }, attachments),
+        h('div', { className: 'ys-actions ys-compose-tools' }, pickerControls, children));
     }
 
     function WorkRound({ round, number }) {
@@ -837,6 +849,7 @@ window.__ModuleLoader__.load({
       const [editingDraft, setEditingDraft] = useState(false);
       const [returnTop, setReturnTop] = useState(0);
       const container = useRef(null);
+      const goalInput = useRef(null);
       const item = view?.item?.id === itemId ? view.item : null;
       const row = view?.rows.find(r => r.id === itemId);
       const occupied = Boolean(locked || report?.running || owner);
@@ -1022,7 +1035,7 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'ys-card ys-work-list' },
           !rows.length && h('p', { className: 'ys-muted' }, tab === 'home' ? '还没有进行中的工作。输入目标或使用示例开始。' : '暂无匹配记录。'),
           rows.map(r => button(h(Fragment, null,
-            h('span', { className: 'ys-work-symbol ' + r.kind }, workIcon(r.kind, 21)),
+            h('span', { className: 'ys-work-symbol' }, workIcon(r.kind, 19)),
             h('span', { className: 'ys-work-text' }, h('strong', null, r.title),
               h('small', null, workKinds[r.kind] + '　·　' + workNumber(r.id) + (r.stage ? '　·　' + r.stage : ''))),
             h(Badge, { status: r.badge ?? workStates[r.status] }), h('small', null, workTime(r.updatedAt)),
@@ -1055,26 +1068,32 @@ window.__ModuleLoader__.load({
         const ended = rows.filter(r => r.ended);
         return h(Fragment, null,
           h('div', { className: 'ys-work-hero' },
-            h('h1', null, '今天想处理什么工作？'), h('p', { className: 'ys-muted' }, '描述目标，研序会建议合适的工作流程。'),
+            h('h1', null, '今天想处理什么工作？'), h('p', { className: 'ys-muted' }, '描述目标，研序会推荐合适的工作流程。'),
             h('svg', { width: 286, height: 98, viewBox: '0 0 286 98', fill: 'none', stroke: 'currentColor',
               strokeWidth: 1.5, strokeLinejoin: 'round', 'aria-hidden': true },
               h('path', { d: 'M6 84h54q14 0 14-14V52q0-14 14-14h45M30 64h72q13 0 13-13V30q0-12 12-12h60M154 77h51q13 0 13-13V47q0-12 12-12h48', opacity: .55 }),
               h('circle', { cx: 30, cy: 64, r: 5 }), h('circle', { cx: 187, cy: 18, r: 4 }),
               [40, 20, 0].map(y => h('g', { key: y, transform: 'translate(118 ' + y + ')' },
-                h('path', { d: 'm0 26 37-21 37 21v10L37 57 0 36z', fill: y === 20 ? 'var(--ys-accent)' : 'var(--ys-check)' }),
+                h('path', { d: 'm0 26 37-21 37 21v10L37 57 0 36z', fill: y === 20 ? 'currentColor' : 'var(--ys-tint)' }),
                 h('path', { d: 'm0 26 37-21 37 21-37 21z', fill: 'var(--ys-base)' }))),
               h('path', { d: 'm141 26 11 6 18-12', strokeWidth: 4 }))),
           h('div', { className: 'ys-card ys-compose' },
-            h('div', { className: 'ys-actions ys-work-modes' }, Object.entries(workKinds).map(([k, label]) =>
+            h('div', { className: 'ys-actions ys-work-modes', role: 'group', 'aria-label': '工作类型' }, Object.entries(workKinds).map(([k, label]) =>
               button(h(Fragment, null, workIcon(k), label), { key: k, className: 'ys-quiet', 'aria-pressed': form.kind === k,
                 onClick: () => changeForm({ kind: k }) }))),
-            h('textarea', { rows: 2, maxLength: 20000, 'aria-label': '工作目标', value: form.goal,
-              placeholder: '描述一个问题、临时任务或新需求…', onChange: e => changeForm({ goal: e.target.value }),
+            h('textarea', { ref: goalInput, rows: 2, maxLength: 20000, 'aria-label': '工作目标', value: form.goal,
+              placeholder: workHints[form.kind], onChange: e => changeForm({ goal: e.target.value }),
               onKeyDown: e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); begin(); } } }),
-            h('div', { className: 'ys-between' }, h('div', { className: 'ys-actions' },
-              h(WorkFiles, { onReading: setReading, files: form.files, update: files => changeForm({ files }) }),
-              button('使用示例', { className: 'ys-quiet', onClick: () => changeForm({ goal: examples[form.kind] || examples.find }) })),
-            primary(h(Fragment, null, '开始工作', workIcon('next')), { disabled: !form.goal.trim() || saving || reading, onClick: begin }))),
+            h(WorkFiles, { onReading: setReading, files: form.files, update: files => changeForm({ files }) },
+              button(h(Fragment, null, workIcon('example'), '使用示例'), { className: 'ys-quiet', onClick: () => {
+                changeForm({ goal: examples[form.kind] || examples.find });
+                goalInput.current.focus();
+              } }),
+              h('span', { className: 'ys-compose-keys', 'aria-hidden': true },
+                h('kbd', null, /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'), h('kbd', null, 'Enter')),
+              primary(h(Fragment, null, '确认工作范围', workIcon('next')), {
+                disabled: !form.goal.trim() || saving || reading, onClick: begin, 'aria-keyshortcuts': 'Meta+Enter Control+Enter',
+              }))),
           blocked,
           h('div', { className: 'ys-between ys-work-heading' }, h('h2', null, '进行中 ', h('small', null, pending.length)),
             button('全部记录 →', { className: 'ys-quiet', onClick: () => { setQuery(''); setKind(''); setStatus(''); navigate('records'); } })),
@@ -1490,13 +1509,14 @@ window.__ModuleLoader__.load({
       const locked = Boolean(runs?.some(run => !['done', 'stopped'].includes(run.status)));
       const running = report?.running || Boolean(work.owner);
       const archive = version?.readOnly;
-      return h('div', { className: 'ys' },
+      return h('div', { className: 'ys', 'data-tab': tab },
         h('header', { className: 'ys-version-header' }, h('div', { className: 'ys-version-wrap' },
           h('div', { className: 'ys-brand', role: 'img', 'aria-label': '研序' }, h(BrandMark, { size: 34 }), h(BrandWordmark)),
           h('nav', { className: 'ys-work-nav', 'aria-label': '研序导航' },
             Object.entries({ home: '工作台', records: '工作记录', prd: 'PRD 版本' }).map(([id, title]) =>
               button(title, { key: id, disabled: busy || work.saving, 'aria-current': tab === id ? 'page' : undefined, onClick: () => navigate(id) }))),
           h('label', { className: 'ys-field ys-workspace' }, h('span', null, '工作区'), h('select', {
+            'aria-label': '工作区',
             value: workspace || addWorkspaceOption, onChange: selectWorkspace, disabled: !catalog || busy || addingWorkspace || work.saving || running || runs?.some(run => ['running', 'dispatching', 'pausing'].includes(run.status)),
           }, catalog?.map(row => h('option', { key: row.id, value: row.id }, row.title)),
           h('option', { value: addWorkspaceOption }, '添加工作区…'))))),
@@ -1590,6 +1610,23 @@ window.__ModuleLoader__.load({
         font-size: 14px;
         line-height: 1.55;
       }
+      .ys[data-tab=home] {
+        --ys-bg: #f5f8fa;
+        --ys-soft: #edf2f6;
+        --ys-ink: #182b37;
+        --ys-muted: #536779;
+        --ys-line: #dfe7ec;
+        --ys-accent: #086d73;
+        --ys-accent-hover: #07595e;
+        --ys-accent-text: var(--ys-accent);
+        --ys-focus: var(--ys-accent);
+        --ys-tint: #e6f0f1;
+        --ys-success: #1d734d;
+        --ys-positive-bg: #e7f6ed;
+        --ys-warning: #955300;
+        --ys-pending-bg: #fff3dc;
+        --ys-placeholder: #65788a;
+      }
       @media (prefers-color-scheme: dark) {
         .ys, .ys-stage-chat-header {
           --ys-base: #1c2428;
@@ -1615,6 +1652,24 @@ window.__ModuleLoader__.load({
           --ys-danger: #ffa4a7;
           --ys-danger-bg: #45262e;
           color-scheme: dark;
+        }
+        .ys[data-tab=home] {
+          --ys-base: #1b252d;
+          --ys-bg: #121a21;
+          --ys-soft: #2a3743;
+          --ys-ink: #edf4f7;
+          --ys-muted: #afc1cf;
+          --ys-line: #34434f;
+          --ys-accent: #086d73;
+          --ys-accent-hover: #09797e;
+          --ys-accent-text: #6bddda;
+          --ys-focus: var(--ys-accent-text);
+          --ys-tint: #174347;
+          --ys-success: #8be6b9;
+          --ys-positive-bg: #173d30;
+          --ys-warning: #ffcb78;
+          --ys-pending-bg: #463423;
+          --ys-placeholder: #9db1c3;
         }
       }
       .ys *, .ys *::before, .ys *::after { box-sizing: border-box; }
@@ -1659,7 +1714,9 @@ window.__ModuleLoader__.load({
       .ys .ys-quiet:hover:enabled { background: var(--ys-soft); border-color: transparent; }
       .ys .ys-version-wrap { width: min(1120px, calc(100% - 52px)); margin-inline: auto; }
       .ys .ys-version-header { background: var(--ys-base); border-bottom: 1px solid var(--ys-line); }
-      .ys .ys-version-header > div { min-height: 67px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .ys .ys-version-header > div { min-height: 60px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 26px; }
+      .ys .ys-brand svg:first-child { color: var(--ys-accent-text); width: 29px; }
+      .ys .ys-brand svg:last-child { width: 42px; }
       .ys .ys-version-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-top: 24px; }
       .ys .ys-version-toolbar select { max-width: min(300px, 56cqi); }
       .ys .ys-welcome { display: grid; justify-items: center; gap: 16px; text-align: center; padding: clamp(48px, 15cqi, 168px) 0 0; }
@@ -1838,35 +1895,60 @@ window.__ModuleLoader__.load({
       .ys .ys-work { padding-bottom: 32px; overflow-wrap: anywhere; }
       .ys .ys-work-nav { display: flex; margin-right: auto; gap: 10px; align-self: stretch; }
       .ys .ys-work-nav button { border: 0; background: none; color: var(--ys-muted); border-radius: 0; font-weight: 500; }
-      .ys .ys-work-nav [aria-current] { color: var(--ys-accent-text); box-shadow: inset 0 -3px var(--ys-accent); font-weight: 650; }
-      .ys .ys-version-header > div { flex-wrap: wrap; gap: 6px 24px; }
-      .ys .ys-work-hero { position: relative; padding: 40px 0 20px; }
-      .ys .ys-work-hero h1 { font-size: 29px; margin-bottom: 7px; }
-      .ys .ys-work-hero svg { position: absolute; right: 20px; bottom: 0; color: var(--ys-accent-text); }
+      .ys .ys-work-nav [aria-current] { color: var(--ys-accent-text); box-shadow: inset 0 -3px currentColor; font-weight: 650; }
+      .ys .ys-work-hero { position: relative; padding: 29px 0 20px; }
+      .ys .ys-work-hero h1 { font-size: 26px; line-height: 1.45; letter-spacing: -.5px; margin-bottom: 5px; }
+      .ys .ys-work-hero svg { position: absolute; width: 214px; height: auto; right: 12px; bottom: 12px; color: var(--ys-accent-text); }
       .ys .ys-between { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-      .ys .ys-compose { padding: 16px 20px; border-color: color-mix(in srgb, var(--ys-focus) 45%,var(--ys-base)); box-shadow: 0 5px 25px #17444e08; }
-      .ys .ys-compose:focus-within { border-color: var(--ys-focus); }
       .ys .ys-work button, .ys .ys-work-dialog button { display: inline-flex; gap: 7px; align-items: center; justify-content: center; overflow-wrap: anywhere; font-size: 13px; }
       .ys .ys-work button.ys-quiet { padding-inline: 8px; }
-      .ys .ys-compose button[aria-pressed] { color: var(--ys-muted); padding: 6px 12px; }
-      .ys .ys-compose button[aria-pressed=true], .ys .ys-work-info, .ys .ys-work-symbol { background: var(--ys-tint); color: var(--ys-accent-text); }
-      .ys .ys-compose textarea { display: block; resize: vertical; width: 100%; border: 0; outline: none; padding: 16px 4px; font-size: 16px; min-height: 85px; }
-      .ys .ys-compose .ys-primary { padding: 10px 18px; font-size: 14px; }
-      .ys .ys-work-heading { margin: 26px 0 12px; }
+      .ys .ys-compose { padding: 16px 18px 12px; border-radius: 14px; box-shadow: 0 3px 12px #1c435408; }
+      .ys .ys-work-modes { gap: 6px; margin-bottom: 12px; }
+      .ys .ys-compose button.ys-quiet { color: var(--ys-muted); min-height: 36px; padding-block: 5px; font-weight: 500; }
+      .ys .ys-work-modes button.ys-quiet { padding-inline: 12px; font-size: 14px; }
+      .ys .ys-compose button.ys-quiet:hover:enabled { border-color: transparent; }
+      .ys .ys-compose button.ys-quiet:not([aria-pressed=true]):hover:enabled { color: var(--ys-ink); }
+      .ys .ys-work-modes button.ys-quiet[aria-pressed=true], .ys .ys-work-info {
+        background: var(--ys-tint); color: var(--ys-accent-text);
+      }
+      .ys .ys-work-modes button[aria-pressed=true] { font-weight: 650; }
+      .ys .ys-work-modes button[aria-pressed=true] svg { stroke-width: 2.3; }
+      .ys .ys-compose textarea {
+        display: block; resize: vertical; width: 100%; border: 0; padding: 4px 2px 10px; font-size: 16px;
+        line-height: 1.65; min-height: 86px; box-shadow: none; background: transparent;
+      }
+      .ys .ys-compose textarea::placeholder { color: var(--ys-placeholder); opacity: 1; }
+      /* Keep a single focus indicator for typing. Keyboard focus on buttons stays local. */
+      .ys .ys-compose:has(textarea:focus) {
+        border-color: var(--ys-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ys-focus) 12%, transparent);
+      }
+      .ys .ys-compose:has(textarea:focus) textarea:focus { outline: none; }
+      @media (forced-colors: active) {
+        .ys .ys-compose:has(textarea:focus) { outline: 2px solid Highlight; }
+        .ys .ys-work-modes button[aria-pressed=true] { text-decoration: underline; }
+      }
+      .ys .ys-compose-tools { padding-top: 11px; border-top: 1px solid var(--ys-line); gap: 5px; }
+      .ys .ys-compose-tools button:first-of-type { margin-left: -6px; }
+      .ys .ys-compose-files { margin-block: 6px 12px; }
+      .ys .ys-compose-files button { max-width: 100%; min-height: 32px; background: var(--ys-tint); border-color: transparent; color: var(--ys-accent-text); }
+      .ys .ys-compose-keys { margin-left: auto; display: flex; gap: 3px; color: var(--ys-muted); }
+      .ys .ys-compose-keys kbd { padding: 1px 5px; background: var(--ys-bg); border: 1px solid var(--ys-line); border-radius: 4px; font: inherit; font-size: 12px; }
+      .ys .ys-compose .ys-primary { min-height: 40px; padding: 8px 16px; margin-left: 7px; font-size: 14px; }
+      .ys .ys-compose .ys-primary:disabled { background: var(--ys-soft); border-color: transparent; color: var(--ys-muted); opacity: 1; }
+      .ys .ys-work-heading { margin: 24px 0 11px; }
       .ys .ys-work-heading small { padding: 3px 8px; background: var(--ys-soft); border-radius: 6px; }
       .ys .ys-work-list { overflow: hidden; }
       .ys .ys-work-list > p { padding: 30px; text-align: center; }
-      .ys .ys-work-list .ys-work-row { display: grid; grid-template-columns: 40px minmax(0,1fr) 140px 115px 60px; gap: 14px; padding: 16px 20px; border: 0; width: 100%; border-radius: 0; text-align: left; font-weight: 400; }
+      .ys .ys-work-list .ys-work-row { display: grid; grid-template-columns: 36px minmax(0,1fr) 96px 105px 54px; gap: 14px; padding: 13px 18px; border: 0; width: 100%; border-radius: 0; text-align: left; font-weight: 400; }
       .ys .ys-work-row + .ys-work-row { border-top: 1px solid var(--ys-line); }
       .ys .ys-work-row:hover { background: var(--ys-bg); }
       .ys .ys-work-row:focus-visible { outline-offset: -3px; }
-      .ys .ys-work-row .ys-version-badge { justify-self: start; }
+      .ys .ys-work-row .ys-version-badge { justify-self: start; border-radius: 6px; font-weight: 550; }
+      .ys .ys-work-row > small { font-variant-numeric: tabular-nums; }
       .ys .ys-work-text strong, .ys .ys-work-text small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .ys .ys-work-text strong { font-size: 15px; margin-bottom: 2px; }
-      .ys .ys-work-open { border: 1px solid var(--ys-control); text-align: center; border-radius: 8px; padding: 5px; }
-      .ys .ys-work-symbol { display: grid; place-items: center; height: 40px; border-radius: 11px; }
-      .ys .ys-work-symbol.prd { background: var(--ys-positive-bg); color: var(--ys-success); }
-      .ys .ys-work-symbol.free { background: color-mix(in srgb, #678dea 15%,var(--ys-base)); color: color-mix(in srgb, #678dea 60%,var(--ys-ink)); }
+      .ys .ys-work-text strong { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+      .ys .ys-work-open { border: 1px solid var(--ys-line); text-align: center; border-radius: 7px; padding: 4px; }
+      .ys .ys-work-symbol { display: grid; place-items: center; height: 36px; border-radius: 9px; color: var(--ys-muted); background: var(--ys-soft); }
       .ys .ys-work-filters { margin-bottom: 14px; }
       .ys .ys-work-filters input { flex: 1 1 200px; }
       .ys .ys-work-pad { display: grid; gap: 14px; padding: 21px; justify-items: start; grid-template-columns: minmax(0,1fr); align-content: start; }
@@ -1880,24 +1962,43 @@ window.__ModuleLoader__.load({
       .ys .ys-work input[hidden] { display: none; }
       .ys .ys-work-info { padding: 12px 14px; border-radius: 9px; font-size: 13px; }
       @container ys-panel (max-width: 780px) {
-        .ys .ys-version-header > div { padding-top: 10px; }
-        .ys .ys-work-nav { order: 3; width: 100%; }
-        .ys .ys-work-hero svg, .ys .ys-work-row > small { display: none; }
-        .ys .ys-work-list .ys-work-row { grid-template-columns: 36px minmax(0,1fr) 110px 54px; gap: 10px; }
-        .ys .ys-work-hero { padding-top: 24px; }
+        .ys .ys-work-row > small { display: none; }
+        .ys .ys-work-list .ys-work-row { grid-template-columns: 36px minmax(0,1fr) 96px 54px; gap: 10px; }
+        .ys .ys-work-hero svg { width: 156px; right: 0; bottom: 20px; }
+      }
+      @container ys-panel (max-width: 710px) {
+        .ys .ys-workspace > span { display: none; }
+        .ys .ys-workspace select { width: 144px; }
+        .ys .ys-version-header > div { column-gap: 14px; }
+        .ys .ys-work-nav { gap: 4px; }
+        .ys .ys-work-modes { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); }
+        .ys .ys-work-modes button.ys-quiet { padding-inline: 4px; font-size: 13px; }
       }
       @container ys-panel (max-width: 550px) {
-        .ys .ys-work-hero h1 { font-size: 23px; }
+        .ys .ys-version-header > div { padding-top: 10px; }
+        .ys .ys-work-nav { order: 3; width: 100%; gap: 16px; }
+        .ys .ys-work-nav button { padding-inline: 4px; min-height: 44px; }
+        .ys .ys-work-hero { padding: 21px 0 16px; font-size: 13px; }
+        .ys .ys-work-hero h1 { font-size: 22px; }
+        .ys .ys-work-hero svg, .ys .ys-compose-keys, .ys .ys-work-row .ys-work-open { display: none; }
         .ys .ys-compose, .ys .ys-work-pad { padding: 12px; }
-        .ys .ys-work-nav { gap: 4px; }
-        .ys .ys-work-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-        .ys .ys-work-list .ys-work-row { grid-template-columns: 32px minmax(0,1fr) 46px; padding: 12px; gap: 4px 8px; }
+        .ys .ys-work-list .ys-work-row { grid-template-columns: 32px minmax(0,1fr) auto; padding: 12px; gap: 8px; }
         .ys .ys-work-symbol { height: 32px; }
-        .ys .ys-work-row .ys-version-badge { grid-column: 2; grid-row: 2; }
-        .ys .ys-work-row .ys-work-open { grid-column: 3; grid-row: 1/3; }
-        .ys .ys-work-nav button, .ys .ys-compose button.ys-quiet { padding-inline: 4px; }
-        .ys .ys-compose .ys-primary { padding-inline: 10px; }
+        .ys .ys-work-row .ys-version-badge { padding-inline: 6px; gap: 4px; }
+        .ys .ys-compose button.ys-quiet { padding-inline: 4px; }
+        .ys .ys-compose .ys-primary { margin-left: auto; padding-inline: 10px; font-size: 13px; }
         .ys .ys-work-filters input { flex-basis: 100%; }
+      }
+      @container ys-panel (max-width: 460px) {
+        .ys .ys-work-modes { grid-template-columns: repeat(2, minmax(0,1fr)); }
+        .ys .ys-work-modes button.ys-quiet { min-height: 40px; }
+        .ys .ys-compose textarea { min-height: 96px; }
+      }
+      @container ys-panel (max-width: 360px) {
+        .ys .ys-compose .ys-primary { width: 100%; }
+      }
+      @media (pointer: coarse) {
+        .ys .ys-compose button.ys-quiet, .ys .ys-compose .ys-primary { min-height: 44px; }
       }
       .ys-workspace-dialog {
         width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0;
