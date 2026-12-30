@@ -1,0 +1,154 @@
+{
+  "date": "2026-12-27",
+  "platform": "macOS arm64",
+  "package": "dsh-yansu-0.5.5-rc.1.tgz",
+  "sha256": "8d9713328d1f5196c156516e3eb871b6c65d58a02231cf4dfa2a4be179228384",
+  "bytes": 1575975,
+  "entries": 46,
+  "runs": [
+    {
+      "host": "0.2.2-rc.5",
+      "client": "Web",
+      "workspaceId": "00826697-71e1-40a8-9338-686c8898b3ce",
+      "environmentId": null,
+      "sessionsChecked": 17,
+      "bashCwdChecked": 9,
+      "progressCalls": 21,
+      "firstVersionPassCounts": [
+        3,
+        4,
+        4
+      ],
+      "draftRetainedAfterNetworkError": true,
+      "ledgerSha256": "6b13516633bd1f6483b4f61c1a4977e0dadd5215a7ad5514452c88ba06beef9d",
+      "result": "PASS",
+      "uninstalled": true
+    },
+    {
+      "host": "0.3.0-rc.1",
+      "client": "Web",
+      "workspaceId": "3b9d5d6a-8a70-43c9-b260-dbd52869f8ee",
+      "environmentId": null,
+      "sessionsChecked": 17,
+      "bashCwdChecked": 9,
+      "progressCalls": 21,
+      "firstVersionPassCounts": [
+        3,
+        4,
+        4
+      ],
+      "draftRetainedAfterNetworkError": true,
+      "ledgerSha256": "91822bd9ca0b61a1998abeb08033235fc9c786d7c6f68b0d5500c77ce46a2e30",
+      "result": "PASS",
+      "uninstalled": true
+    },
+    {
+      "host": "0.3.0-rc.2",
+      "client": "Web",
+      "workspaceId": "ed27a86e-cd07-42be-95be-425309741226",
+      "environmentId": null,
+      "sessionsChecked": 17,
+      "bashCwdChecked": 9,
+      "progressCalls": 21,
+      "firstVersionPassCounts": [
+        3,
+        4,
+        4
+      ],
+      "draftRetainedAfterNetworkError": true,
+      "ledgerSha256": "2371e970212492568749c9de7acb157d3d2a6f06f0532427e0d7bec60976d249",
+      "result": "PASS",
+      "uninstalled": true
+    },
+    {
+      "host": "0.3.0-rc.3",
+      "client": "Web",
+      "workspaceId": "e90032a7-277b-4043-9353-98134e1e6e4e",
+      "environmentId": null,
+      "sessionsChecked": 17,
+      "bashCwdChecked": 9,
+      "progressCalls": 21,
+      "firstVersionPassCounts": [
+        3,
+        4,
+        4
+      ],
+      "draftRetainedAfterNetworkError": true,
+      "ledgerSha256": "b4881a80c07672bb9eb9fc0f507797cc0f03940d3190774839d13c993037ed3b",
+      "result": "PASS",
+      "uninstalled": true
+    },
+    {
+      "host": "0.3.0-rc.4",
+      "client": "Web",
+      "workspaceId": "8b38ec7a-47aa-416b-8b53-4dd4ce9bef6a",
+      "environmentId": null,
+      "sessionsChecked": 17,
+      "bashCwdChecked": 9,
+      "progressCalls": 21,
+      "firstVersionPassCounts": [
+        3,
+        4,
+        4
+      ],
+      "draftRetainedAfterNetworkError": true,
+      "ledgerSha256": "0ce6c97b3ea51364b94e42e64933cce19582d3235d42675a6e49ec6d9f7dc3f0",
+      "result": "PASS",
+      "uninstalled": true
+    },
+    {
+      "host": "0.3.0-rc.5",
+      "client": "Web",
+      "workspaceId": "c281c6dc-f3a4-4366-bf2a-3692d151a09d",
+      "environmentId": null,
+      "sessionsChecked": 17,
+      "bashCwdChecked": 9,
+      "progressCalls": 21,
+      "firstVersionPassCounts": [
+        3,
+        4,
+        4
+      ],
+      "draftRetainedAfterNetworkError": true,
+      "ledgerSha256": "56d9f822efb181b3489322294751f5a8cfc8c9b39a0574e767fdb25bb8e5c8d4",
+      "result": "PASS",
+      "uninstalled": true
+    },
+    {
+      "host": "0.4.0-rc.1",
+      "client": "Web",
+      "workspaceId": "a475ff0f-15e4-4753-bfd8-f7e54b78223e",
+      "environmentId": "b004e11a-414d-4be0-8c99-19198cba6c44",
+      "sessionsChecked": 17,
+      "bashCwdChecked": 9,
+      "progressCalls": 21,
+      "firstVersionPassCounts": [
+        3,
+        4,
+        4
+      ],
+      "draftRetainedAfterNetworkError": true,
+      "ledgerSha256": "4d06a969115c6c8b276fd9faae1ea1708919cb19f0cd63615af32684e7b66e57",
+      "result": "PASS",
+      "uninstalled": true
+    },
+    {
+      "host": "0.4.0-rc.1",
+      "client": "Desktop",
+      "workspaceId": "ad69e73d-6a10-4119-b317-0d0f5579a6f5",
+      "environmentId": "8c279437-649e-4620-8091-226ed48f8635",
+      "sessionsChecked": 17,
+      "bashCwdChecked": 9,
+      "progressCalls": 21,
+      "firstVersionPassCounts": [
+        3,
+        4,
+        4
+      ],
+      "ledgerSha256": "14f030bab5cb01011c839ff0af113b665086453736cfd7ac17b70fa8cbaf4172",
+      "reportSha256": "a5dd673a3645fc41ce91d018aff4881f57920b37885d164bb3f67297bd99ab0b",
+      "result": "PASS",
+      "uninstalled": true
+    }
+  ]
+}

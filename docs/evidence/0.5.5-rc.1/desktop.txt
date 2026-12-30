@@ -1,0 +1,10 @@
+Harness 0.4.0-rc.1
+Isolated Desktop initialized
+Installed 0.5.5-rc.1
+Desktop windows [ 'dsh-app://app/' ]
+v1 [
+  [ 'FAIL', 'PASS', 'PASS', 'PASS' ],
+  [ 'PASS', 'PASS', 'PASS', 'PASS' ]
+]
+已验证两版交付、独立需求增删改与恢复、实际测试与复验、变更提示、回归、缺证据拦截、人工核对、宽窄布局和历史操作。 Desktop 报告下载通过。
+Uninstalled dsh-yansu

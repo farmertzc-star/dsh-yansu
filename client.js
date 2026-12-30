@@ -38,7 +38,11 @@ window.__ModuleLoader__.load({
         ...(body && { method: 'POST', body: JSON.stringify(body) }),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data) throw new Error(data?.error ?? `研序接口不可用（${response.status}）`);
+      if (!response.ok || !data) {
+        const error = new Error(data?.error ?? `研序接口不可用（${response.status}）`);
+        error.status = response.status;
+        throw error;
+      }
       return data;
     }
 
@@ -189,7 +193,7 @@ window.__ModuleLoader__.load({
     const exclusionLabels = { misparsed: '解析不准确', outOfScope: '本版不做', unreasonable: '需求不合理' };
     const taskLabel = id => `TASK-${String(id).padStart(3, '0')}`;
     const lastResult = version => version.rounds.at(-1);
-    const delivered = version => Boolean(lastResult(version)?.checks.every(row => row.result === 'PASS') && !version.job);
+    const delivered = version => version.passed ?? Boolean(lastResult(version)?.checks.every(row => row.result === 'PASS') && !version.job);
 
     function overall(version) {
       if (version.job) return versionStages(version)[phaseStage[version.job.phase]];
@@ -202,7 +206,7 @@ window.__ModuleLoader__.load({
 
     function recommendedStage(version) {
       if (version?.job) return phaseStage[version.job.phase];
-      if (version?.tasks && !version.rounds.length) return 2;
+      if (version?.tasks && !(version.hasRounds ?? version.rounds.length)) return 2;
       if (!version || version.status !== 'ready') return 0;
       if (version.design?.state !== 'approved') return 1;
       if (!version.tasks) return 2;
@@ -531,10 +535,10 @@ window.__ModuleLoader__.load({
       const updating = modal.kind === 'update';
       const importing = updating || modal.kind === 'create';
       const adjusting = ['revise', 'restore', 'add'].includes(modal.kind);
-      const [title, setTitle] = useState(updating ? version.title : adjusting ? modal.row?.title ?? '' : '');
+      const [title, setTitle] = useState(updating ? version.title : adjusting ? modal.row?.title ?? '' : modal.title ?? '');
       const [increment, setIncrement] = useState(updating);
       const [delta, setDelta] = useState('');
-      const [source, setSource] = useState(updating ? version.source : '');
+      const [source, setSource] = useState(updating ? version.source : modal.source ?? '');
       const [sourceName, setSourceName] = useState('');
       const [criterion, setCriterion] = useState((!adjusting && modal.row?.suggestion) || modal.row?.criterion || modal.row?.suggestion || '');
       const [reason, setReason] = useState('misparsed');
@@ -652,6 +656,437 @@ window.__ModuleLoader__.load({
             importing ? '保存版本' : labels[modal.kind]))));
     }
 
+    const workKinds = { auto: '自动识别', find: '问题排查', free: '自由任务', prd: '需求开发' };
+    const workStates = {
+      draft: ['草稿', 'neutral'], running: ['执行中', 'active'], pausing: ['暂停中', 'pending'], stopping: ['停止中', 'pending'],
+      waiting: ['待补充', 'pending'], review: ['待核对', 'pending'], paused: ['已暂停', 'neutral'], error: ['执行异常', 'danger'],
+      located: ['已定位', 'success'], limited: ['暂未定位', 'neutral'], done: ['已完成', 'success'], stopped: ['已停止', 'neutral'],
+    };
+    const examples = { find: '支付成功后订单仍待支付。请排查可能原因，列出需要核实的日志和字段。',
+      free: '梳理订单导出的权限校验链路，标出关键代码位置。', prd: '订单导出支持按支付状态筛选，保留现有权限和日期限制。' };
+    const workIcons = {
+      auto: 'M10 3l2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4ZM19 2v6m-3-3h6',
+      find: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2 5.5 5 5M7 11h2l1.5-3 1.5 5 1-2h2',
+      free: 'm14 4 6 6M4 20l4-1L21 6l-4-4L4 15Z M12 20h9',
+      prd: 'M5 3h10l4 4v14H5z M14 3v5h5M9 12h6m-6 4h4',
+      clip: 'm20 11-8 8A6 6 0 0 1 3.5 10.5l8-8A4 4 0 0 1 17.2 8L9 16a2 2 0 0 1-3-3l8-8',
+      next: 'M4 12h16m-7-7 7 7-7 7',
+    };
+    function workIcon(name, size = 17) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: workIcons[name] }));
+    }
+    const workTime = time => time ? new Date(time).toLocaleString('zh-CN', {
+      month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+    }) : '历史版本';
+    const workNumber = id => id.startsWith('W-') ? id.slice(0, 10) : id;
+    function suggestKind(goal) {
+      if (/为什么|异常|报错|排查|原因|失败|超时|bug|先查/i.test(goal)) return 'find';
+      return /新功能|PRD|版本需求|新增功能/i.test(goal) ? 'prd' : 'free';
+    }
+
+    function useWork(workspace, binding) {
+      const [itemId, select] = useState('');
+      const [data, setData] = useState(null);
+      const [problem, setProblem] = useState('');
+      const [saving, setSaving] = useState(false);
+      const [tick, refresh] = useState(0);
+      const seq = useRef(0);
+      const pending = useRef(null);
+      const view = data?.binding === binding ? data : null;
+      const owner = view?.rows.find(row => row.running);
+      useEffect(() => {
+        select('');
+        setProblem('');
+        setData(null);
+        setSaving(false);
+        return () => { pending.current?.abort(); pending.current = null; };
+      }, [binding]);
+      useEffect(() => {
+        if (!workspace || !binding) return;
+        const ctrl = new AbortController();
+        let timer, cached;
+        async function poll() {
+          const number = ++seq.current;
+          let delay = 8000;
+          try {
+            if (pending.current || document.hidden) return;
+            const result = await api({ action: 'workItems', workspace, binding, item: itemId || undefined, knownRevision: cached?.revision }, ctrl.signal);
+            if (number !== seq.current || ctrl.signal.aborted) return;
+            setProblem('');
+            if (!result.unchanged) cached = result.item;
+            setData({ ...result, item: cached, binding });
+            if (result.rows.some(row => row.running)) delay = 900;
+          } catch (error) {
+            if (number !== seq.current || ctrl.signal.aborted) return;
+            setProblem(error.message);
+            if ([401, 403, 404, 409].includes(error.status)) {
+              cached = null;
+              setData(null);
+              if (error.status === 404 && itemId) select('');
+            }
+          } finally {
+            if (!ctrl.signal.aborted) timer = setTimeout(poll, delay);
+          }
+        }
+        poll();
+        return () => { ctrl.abort(); clearTimeout(timer); seq.current++; };
+      }, [workspace, binding, itemId, tick]);
+      async function send(input, after) {
+        if (pending.current) return;
+        const ctrl = new AbortController();
+        pending.current = ctrl;
+        seq.current++;
+        setSaving(true);
+        try {
+          const { result } = await api({ action: 'workEdit', workspace, binding }, ctrl.signal, input);
+          if (!ctrl.signal.aborted) {
+            setData(old => old && ({ ...old, item: null, rows: [
+              ...(result ? [result] : []), ...old.rows.filter(row => row.id !== (result?.id ?? input.id)),
+            ] }));
+            after(result);
+          }
+        } finally {
+          if (!ctrl.signal.aborted) { pending.current = null; setSaving(false); refresh(n => n + 1); }
+        }
+      }
+      return { view, owner, itemId, select, problem, saving, send, retry: () => refresh(n => n + 1) };
+    }
+
+    function WorkDialog({ title, close, busy, children }) {
+      const el = useRef(null);
+      useEffect(() => { el.current.showModal(); }, []);
+      return h('dialog', { ref: el, className: 'ys-version-dialog ys-work-dialog', 'aria-label': title,
+        onCancel: event => { event.preventDefault(); if (!busy) close(); } },
+      h('h2', null, title), children);
+    }
+
+    function WorkFiles({ files, update, disabled, onReading }) {
+      const picker = useRef(null);
+      const [error, setError] = useState('');
+      const [reading, setReading] = useState(false);
+      async function add(event) {
+        const selected = Array.from(event.target.files);
+        event.target.value = '';
+        const out = files.slice();
+        const errors = [];
+        setReading(true);
+        onReading(true);
+        for (const f of selected) {
+          try {
+            if (out.length >= 3 || f.size > 1048576 || !/\.(md|txt|csv|log)$/i.test(f.name)) throw Error();
+            const content = new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer());
+            if (!content.trim() || content.includes('\0')) throw Error();
+            out.push({ name: f.name, content });
+          } catch { errors.push(f.name); }
+        }
+        update(out);
+        setError(errors.length ? '无法添加 ' + errors.join('、') + '。限 3 份有效 UTF-8 文本，每份最多 1 MiB。' : '');
+        setReading(false);
+        onReading(false);
+      }
+      return h('div', { className: 'ys-actions' },
+        h('input', { ref: picker, type: 'file', multiple: true, hidden: true, accept: '.log,.txt,.md,.csv', onChange: add }),
+        button(h(Fragment, null, workIcon('clip'), reading ? '读取中' : '添加资料'),
+          { className: 'ys-quiet', disabled: disabled || reading, onClick: () => picker.current.click() }),
+        files.map((f, i) => button(f.name + ' ×', { key: i, disabled: disabled || reading, 'aria-label': '移除 ' + f.name,
+          onClick: () => update(files.filter((_, n) => n !== i)) })),
+        error && h('small', { className: 'ys-error', role: 'alert' }, error));
+    }
+
+    function WorkRound({ round, number }) {
+      const { result, startedAt, model, reason, reply, files } = round;
+      return h('section', { className: 'ys-card ys-work-pad' },
+        h('small', null, '第 ' + number + ' 轮　·　' + workTime(startedAt) + '　·　' + model),
+        (reply || files.length > 0) && h('details', null, h('summary', null, '本轮补充资料'),
+          h('p', null, reply), files.map((file, i) => h('details', { key: i }, h('summary', null, file.name), h('pre', null, file.content)))),
+        reason && h('p', null, reason),
+        result && h(Fragment, null,
+          round.source && h('details', null, h('summary', null, '文件快照 · ' + round.source.path), h('pre', null, round.source.content ?? '新文件')),
+          round.applied && h('details', null, h('summary', null, '已应用的文件内容'), h('pre', null, result.content)),
+          h('h3', null, '分析与成果'), h('p', null, result.summary),
+          h('h3', null, '依据与来源'),
+          !result.evidence.length && h('p', { className: 'ys-muted' }, '未找到与提交资料一致的原文摘录，仅供参考。'),
+          result.evidence.map((entry, i) => h('details', { key: i, open: i === 0 },
+            h('summary', null, entry.id + ' · ' + entry.name + '　L' + entry.line),
+            h('pre', null, entry.quote), h('p', null, '模型解读 · ' + entry.observation))),
+          result.truncated.length > 0 && h('p', { className: 'ys-error' }, '资料较长，仅分析了开头片段：' + result.truncated.join('、')),
+          h('h3', null, '局限与下一步'), h('p', null, result.next), result.question && h('p', null, result.question)));
+    }
+
+    function Workbench({ workspace, binding, name, work, report, locked, openLegacy, openVersion, startPrd,
+      tab, navigate, memory, saveFile }) {
+      const { view, owner, saving, select, itemId } = work;
+      const [form, setForm] = useState(memory.form ?? { goal: '', kind: 'auto', files: [] });
+      const [review, setReview] = useState(null);
+      const [decision, setDecision] = useState(null);
+      const confirm = decision?.action;
+      function setConfirm(action) {
+        setDecision(action ? { action, revision: item.revision, id: item.id } : null);
+      }
+      const [note, setNote] = useState('');
+      const [error, setError] = useState('');
+      const [query, setQuery] = useState(memory.query ?? '');
+      const [kind, setKind] = useState(memory.kind ?? '');
+      const [status, setStatus] = useState(memory.status ?? '');
+      useEffect(() => { Object.assign(memory, { query, kind, status }); }, [query, kind, status]);
+      const [limit, setLimit] = useState(30);
+      const [reply, setReply] = useState('');
+      const [files, setFiles] = useState([]);
+      const [reading, setReading] = useState(false);
+      const [editingDraft, setEditingDraft] = useState(false);
+      const [returnTop, setReturnTop] = useState(0);
+      const container = useRef(null);
+      const item = view?.item?.id === itemId ? view.item : null;
+      const row = view?.rows.find(r => r.id === itemId);
+      const occupied = Boolean(locked || report?.running || owner);
+      const draft = item?.status === 'draft';
+      const staleDecision = decision && (decision.id !== item?.id || decision.revision !== item?.revision);
+      useEffect(() => {
+        if (staleDecision && !saving) {
+          setDecision(null);
+          setError('事项已更新，请重新核对当前内容后确认。');
+        }
+      }, [staleDecision, saving]);
+      function changeForm(change) {
+        memory.form = { ...form, ...change };
+        setForm(memory.form);
+      }
+      useEffect(() => {
+        if (draft && !editingDraft) {
+          setReview({ id: item.id, revision: item.revision, kind: item.kind, goal: item.goal, files: item.files, path: item.path });
+          setEditingDraft(true);
+        }
+      }, [draft, item?.id, editingDraft]);
+      useEffect(() => { setError(''); }, [tab, itemId]);
+      function open(id) {
+        const panel = container.current?.closest('.ys');
+        if (panel) { setReturnTop(panel.scrollTop); panel.scrollTop = 0; }
+        setFiles([]); setReply(''); setNote(''); setConfirm(''); setEditingDraft(false); select(id);
+      }
+      function back() {
+        select(''); setReview(null); setEditingDraft(false); setConfirm(''); setError('');
+        const panel = container.current?.closest('.ys');
+        if (panel) requestAnimationFrame(() => { panel.scrollTop = returnTop; });
+      }
+      function close() {
+        if (review?.id) back();
+        else if (review) changeForm({ goal: review.goal, files: review.files, path: review.path || '' });
+        setReview(null); setConfirm(''); setError('');
+      }
+      function begin() {
+        if (!form.goal.trim() || saving || reading) return;
+        setError('');
+        setReview({ ...form, kind: form.kind === 'auto' ? suggestKind(form.goal) : form.kind,
+          requestId: crypto.randomUUID() });
+      }
+      async function submit(action) {
+        setError('');
+        try {
+          if (action === 'start' && review.kind === 'prd') {
+            if (review.path) throw Error('请清空项目文件路径，改用添加资料导入 PRD。');
+            if (review.files.some(f => !/\.(md|txt)$/i.test(f.name))) throw Error('PRD 仅接受 .md 和 .txt，请先移除其他附件。');
+            const source = [review.goal, ...review.files.map(f => '## ' + f.name + '\n' + f.content)].join('\n\n');
+            if (source.length > 38000 || new Blob([JSON.stringify({ source })]).size > 125000)
+              throw Error('正文和资料超出原 PRD 表单限制，请精简后再试。');
+            startPrd({ title: review.goal.split('\n')[0].slice(0, 40), source,
+              draftId: review.id, draftRevision: review.revision });
+            if (!review.id) changeForm({ kind: 'prd', goal: review.goal, files: review.files });
+            close();
+            return;
+          }
+          if (staleDecision) throw Error('事项已更新，请重新核对当前内容。');
+          const input = review && action !== 'delete' ? { ...review } : { id: item.id, revision: item.revision };
+          await work.send({ ...input, action, model: view.model,
+            ...(action === 'resume' && { reply, files, path: item.path, write: item.write }),
+            ...(action === 'apply' && { path: item.path, before: item.rounds.at(-1).source.content, content: item.rounds.at(-1).result.content }),
+            ...(action === 'finish' && { located: confirm === 'located', note }) }, result => {
+            if (review && !review.id) changeForm({ kind: 'auto', goal: '', files: [], path: '', write: false, verify: '', requestId: undefined });
+            setReview(null); setConfirm(''); setReply(''); setFiles([]); setEditingDraft(false);
+            if (action === 'delete' || action === 'draft') back();
+            else if (action === 'start') open(result.id);
+          });
+        } catch (failure) { setError(failure.message); }
+      }
+      async function download() {
+        try {
+          const data = await api({ action: 'workReport', workspace, binding, item: item.id });
+          saveFile(new Blob([data.markdown], { type: 'text/markdown;charset=utf-8' }), 'yansu-' + workNumber(item.id) + '.md');
+        } catch (failure) { setError(failure.message); }
+      }
+      const failure = error && h('p', { role: 'alert', className: 'ys-error' }, error);
+      const blocked = occupied && h('div', { className: 'ys-between ys-notice' },
+        h('span', null, '工作区占用中 · ' + (owner?.title ?? (locked ? '旧版任务' : 'PRD 交付')) + '。可先保存草稿。'),
+        button('查看占用事项', { className: 'ys-quiet', onClick: () => {
+          close();
+          if (owner) open(owner.id);
+          else if (locked) openLegacy();
+          else openVersion(report.current);
+        } }));
+      const scope = h('p', { className: 'ys-work-info' }, view?.model
+        ? '仅将目标、附件和指定文件的文本交给 ' + view.model + '。模型不能执行工具。输入按来源均分 48,000 字，超长只分析开头。请先脱敏。'
+        : '当前宿主未提供可用的只读模型。可保存草稿，或使用 PRD 版本开发。');
+      const dialog = confirm && !staleDecision ? h(WorkDialog, { title: ({ apply: '确认应用文件改动', stop: '停止工作', delete: '删除记录', located: '确认已定位',
+        limited: '按现有证据结束', done: '确认完成' })[confirm], close: () => setConfirm(''), busy: saving },
+        h('p', null, confirm === 'apply' ? '将按预览写入 ' + item.path + '。宿主可能为此项目新建空白会话以核验权限。请核对完整内容，应用后不会自动回滚。' : confirm === 'delete' ? '将清除本地事项、附件与证据，项目文件、宿主会话和已下载的报告保留。'
+          : confirm === 'stop' ? '将停止本事项，保留已有资料与轮次。'
+          : confirm === 'limited' ? '结论将标记为暂未定位。保留已查范围、证据缺口和下一步，不会自动修复。'
+          : confirm === 'located' ? '请核对触发条件、原始依据与影响范围。确认后仅作为本次样本的结论。'
+          : '请核对本次成果及局限。确认后仅保留历史记录。'),
+        !['delete', 'stop', 'apply'].includes(confirm) && h('label', null, item?.write ? '人工核对说明（必填）' : '补充说明（可选）',
+          h('textarea', { value: note, maxLength: 2000, onChange: e => setNote(e.target.value) })),
+        failure, h('div', { className: 'ys-version-dialog-actions' },
+          button('取消', { disabled: saving, onClick: () => { setConfirm(''); setError(''); } }),
+          primary('确认', { disabled: saving || (confirm === 'done' && item?.write && !note.trim()), onClick: () => submit(['stop','delete','apply'].includes(confirm) ? confirm : 'finish') })))
+        : review && h(WorkDialog, { title: draft ? '继续草稿' : '确认工作范围', close, busy: saving },
+          h('small', null, name + '　·　' + (form.kind === 'auto' && !draft ? '已建议类型，可以更改' : '可调整工作类型')),
+          h('label', null, '工作目标', h('textarea', { maxLength: 20000, value: review.goal, disabled: saving,
+            onChange: e => setReview({ ...review, goal: e.target.value }) })),
+          h('label', null, '工作类型', h('select', { value: review.kind, disabled: saving, onChange: e => setReview({ ...review, kind: e.target.value, write: false, verify: '' }) },
+            ['find','free','prd'].map(k => h('option', { key: k, value: k }, workKinds[k])))),
+          h(WorkFiles, { onReading: setReading, files: review.files, disabled: saving, update: files => setReview(prev => prev && ({ ...prev, files })) }),
+          review.kind === 'free' && view?.writable && h('label', null, '执行范围',
+            h('select', { value: review.write ? 'write' : 'read', disabled: saving,
+              onChange: e => setReview({ ...review, write: e.target.value === 'write' }) },
+              h('option', { value: 'read' }, '只读分析'), h('option', { value: 'write' }, '允许本地改动（单文件，应用前预览）'))),
+          (review.kind !== 'prd' || review.path) && h('label', null, review.write ? '目标文件（必填）' : '参考文件（可选，工作区相对路径）',
+            h('input', { value: review.path ?? '', disabled: saving, placeholder: '例如 src/export.js，UTF-8 文本，最多 16,000 字节',
+              onChange: e => setReview({ ...review, path: e.target.value.trim() }) })),
+          review.write && h('label', null, '预期与检查方式（必填）', h('input', { value: review.verify ?? '', maxLength: 2000,
+            placeholder: '请说明如何人工核对改动', onChange: e => setReview({ ...review, verify: e.target.value }) })),
+          review.kind === 'prd' ? h('p', null, '带入原有新建需求表单，确认保存后才开始分析。') : scope,
+          review.kind === 'find' && h('p', null, '交付排查结论、证据和下一步。需要修改代码时请另行发起开发。'),
+          review.kind === 'free' && h('p', null, review.write && view?.writable ? '仅生成改动建议，需再次确认才会写入。草稿不保留写授权。'
+            : view?.writable ? '默认只读，交付成果正文与依据。' : '当前宿主未提供可用的工作区写入权限。可只读分析，或使用 PRD 版本开发。'),
+          blocked, failure, h('div', { className: 'ys-version-dialog-actions' },
+            draft && button('删除草稿', { disabled: saving, className: 'ys-destructive', onClick: () => setConfirm('delete') }),
+            button('返回', { disabled: saving, onClick: close }),
+            button('保存草稿', { disabled: saving || reading || !review.goal.trim(), onClick: () => submit('draft') }),
+            !occupied && primary(({ find: '开始排查', free: '开始任务', prd: '进入新建需求' })[review.kind], {
+              disabled: saving || reading || !review.goal.trim() || (review.write && (!view?.writable || !review.path || !review.verify?.trim())) || (review.kind !== 'prd' && !view?.model), onClick: () => submit('start'),
+            })));
+      function detail() {
+        if (!item || !row) return h('p', { className: 'ys-notice' }, '正在读取事项…');
+        const last = item.rounds.at(-1);
+        const find = item.kind === 'find';
+        const applied = last?.applied;
+        const canContinue = ['review','waiting','paused','error'].includes(item.status);
+        return h(Fragment, null,
+          h('div', { className: 'ys-between ys-work-heading' },
+            button(tab === 'home' ? '← 返回工作台' : '← 返回工作记录', { className: 'ys-quiet', onClick: back }),
+            h('small', null, workNumber(item.id) + '　·　' + workKinds[item.kind])),
+          h('div', { className: 'ys-between ys-work-heading' }, h('h1', null, item.title), h(Badge, { status: workStates[item.status] })),
+          h('div', { className: 'ys-version-columns' },
+            h('div', { className: 'ys-plan' },
+              row.running && h('section', { className: 'ys-card ys-work-pad' }, h('h2', null, workStates[item.status][0]),
+                h('p', null, '第 ' + item.rounds.length + ' 轮 · ' + workTime(last.startedAt) + ' 发起只读分析，返回工作台不会中断。'),
+                item.status === 'running' && button('暂停', { disabled: saving, onClick: () => submit('pause') })),
+              row.ended && h('section', { className: 'ys-card ys-work-pad' },
+                h('h2', null, workStates[item.status][0]), item.note && h('p', null, item.note),
+                h('small', null, '分享报告前请检查敏感内容。'), primary('导出报告', { onClick: download })),
+              last?.result && h(WorkRound, { round: last, number: item.rounds.length }),
+              canContinue && h('section', { className: 'ys-card ys-work-pad' },
+                h('h2', null, item.status === 'error' ? '执行异常' : item.status === 'review' ? '核对结果' : '继续工作'),
+                last.reason && h('p', null, last.reason),
+                item.write && last.result?.content && h(Fragment, null,
+                  h('strong', null, item.path + (applied ? ' · 已写入，正文一致' : ' · 尚未写入')),
+                  h('p', null, '检查要求：' + item.verify),
+                  last.source.content !== null && h('details', null, h('summary', null, '查看原文件'), h('pre', null, last.source.content)),
+                  h('h3', null, '建议的完整内容'), h('pre', null, last.result.content),
+                  !applied && !view.writable && h('p', null, '宿主当前不允许写入，建议内容已保留。'),
+                  !applied && primary('应用文件改动', { disabled: occupied || saving || !view.writable, onClick: () => setConfirm('apply') })),
+                item.status === 'review' && h('div', { className: 'ys-actions' },
+                  find && last.result.located && primary('确认已定位', { disabled: saving, onClick: () => setConfirm('located') }),
+                  !find && (!item.write || applied) && primary('确认完成', { disabled: saving, onClick: () => setConfirm('done') })),
+                !applied && h(Fragment, null,
+                item.path && h('p', null, '继续时将重新读取 ' + item.path + '，旧轮次仅代表当时的内容。'),
+                h('label', null, '补充信息', h('textarea', { value: reply, placeholder: '提供脱敏的日志、线索或进一步要求…',
+                  maxLength: 20000, disabled: saving, onChange: e => setReply(e.target.value) })),
+                h(WorkFiles, { onReading: setReading, files, update: setFiles, disabled: saving }), scope, blocked,
+                h('div', { className: 'ys-actions' },
+                  find && last.result && button('按现有证据结束', { onClick: () => setConfirm('limited'), disabled: saving }),
+                  primary(item.status === 'error' ? '重试' : find ? '继续排查' : '继续执行', {
+                    disabled: occupied || !view.model || saving || reading, onClick: () => submit('resume'),
+                  })))),
+              item.rounds.slice(0, -1).reverse().map((round, i) => h('details', { key: round.id },
+                h('summary', null, '查看第 ' + (item.rounds.length - i - 1) + ' 轮'),
+                h(WorkRound, { round, number: item.rounds.length - i - 1 })))),
+            h('aside', { className: 'ys-card ys-work-pad' }, h('h3', null, '工作目标'), h('p', null, item.goal),
+              item.files.map((file, i) => h('details', { key: i }, h('summary', null, file.name), h('pre', null, file.content))),
+              h('small', null, (item.write ? '单文件改动' : '只读') + ' · ' + name),
+              item.path && h('p', null, item.path), applied && h('small', null, applied.operation + ' · ' + workTime(applied.at) + ' · 已核对写入内容'), h('small', null, '上次保存于 ' + workTime(item.updatedAt)),
+              row.ended ? button('删除记录', { className: 'ys-destructive', onClick: () => setConfirm('delete') })
+                : button('停止工作', { disabled: saving || ['pausing','stopping'].includes(item.status), onClick: () => setConfirm('stop') }))));
+      }
+      function list(rows) {
+        return h('div', { className: 'ys-card ys-work-list' },
+          !rows.length && h('p', { className: 'ys-muted' }, tab === 'home' ? '还没有进行中的工作。输入目标或使用示例开始。' : '暂无匹配记录。'),
+          rows.map(r => button(h(Fragment, null,
+            h('span', { className: 'ys-work-symbol ' + r.kind }, workIcon(r.kind, 21)),
+            h('span', { className: 'ys-work-text' }, h('strong', null, r.title),
+              h('small', null, workKinds[r.kind] + '　·　' + workNumber(r.id) + (r.stage ? '　·　' + r.stage : ''))),
+            h(Badge, { status: r.badge ?? workStates[r.status] }), h('small', null, workTime(r.updatedAt)),
+            h('span', { className: 'ys-work-open' }, r.ended || r.running ? '查看' : r.status === 'waiting' ? '补充' : r.status === 'review' ? '核对' : '继续')), {
+            key: r.id, className: 'ys-work-row', onClick: () => r.version ? openVersion(r.id) : open(r.id),
+          })));
+      }
+      function dashboard() {
+        const rows = [...view.rows, ...report.versions.map(v => {
+          const version = report.version?.id === v.id ? report.version : v;
+          const badge = overall(version);
+          return { ...v, kind: 'prd', version: true, badge, stage: stageNames[recommendedStage(version)],
+            running: runningJob(v.job), ended: badge[1] === 'success' && delivered(version) };
+        })].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+        if (tab === 'records') {
+          const found = rows.filter(r => (!kind || r.kind === kind) && (!status || r.ended === (status === 'done')) &&
+            (r.title + ' ' + r.id).toLowerCase().includes(query.trim().toLowerCase()));
+          return h(Fragment, null,
+            h('div', { className: 'ys-between ys-work-heading' }, h('h1', null, '工作记录'), primary('新建工作', { onClick: () => navigate('home') })),
+            h('div', { className: 'ys-actions ys-work-filters' },
+              h('input', { type: 'search', value: query, 'aria-label': '搜索工作记录', placeholder: '搜索标题或编号', onChange: e => setQuery(e.target.value) }),
+              h('select', { value: kind, 'aria-label': '工作类型', onChange: e => setKind(e.target.value) },
+                h('option', { value: '' }, '全部类型'), ['find','free','prd'].map(k => h('option', { key: k, value: k }, workKinds[k]))),
+              h('select', { value: status, 'aria-label': '工作状态', onChange: e => setStatus(e.target.value) },
+                h('option', { value: '' }, '全部状态'), h('option', { value: 'pending' }, '未结束'), h('option', { value: 'done' }, '已结束')),
+              button('清除条件', { className: 'ys-quiet', onClick: () => { setKind(''); setStatus(''); setQuery(''); } })),
+            list(found.slice(0, limit)), found.length > limit && button('加载更多', { onClick: () => setLimit(limit + 30) }));
+        }
+        const pending = rows.filter(r => !r.ended && !r.readOnly).sort((a, b) => Number(b.running) - Number(a.running));
+        const ended = rows.filter(r => r.ended);
+        return h(Fragment, null,
+          h('div', { className: 'ys-work-hero' },
+            h('h1', null, '今天想处理什么工作？'), h('p', { className: 'ys-muted' }, '描述目标，研序会建议合适的工作流程。'),
+            h('svg', { width: 286, height: 98, viewBox: '0 0 286 98', fill: 'none', stroke: 'currentColor',
+              strokeWidth: 1.5, strokeLinejoin: 'round', 'aria-hidden': true },
+              h('path', { d: 'M6 84h54q14 0 14-14V52q0-14 14-14h45M30 64h72q13 0 13-13V30q0-12 12-12h60M154 77h51q13 0 13-13V47q0-12 12-12h48', opacity: .55 }),
+              h('circle', { cx: 30, cy: 64, r: 5 }), h('circle', { cx: 187, cy: 18, r: 4 }),
+              [40, 20, 0].map(y => h('g', { key: y, transform: 'translate(118 ' + y + ')' },
+                h('path', { d: 'm0 26 37-21 37 21v10L37 57 0 36z', fill: y === 20 ? 'var(--ys-accent)' : 'var(--ys-check)' }),
+                h('path', { d: 'm0 26 37-21 37 21-37 21z', fill: 'var(--ys-base)' }))),
+              h('path', { d: 'm141 26 11 6 18-12', strokeWidth: 4 }))),
+          h('div', { className: 'ys-card ys-compose' },
+            h('div', { className: 'ys-actions ys-work-modes' }, Object.entries(workKinds).map(([k, label]) =>
+              button(h(Fragment, null, workIcon(k), label), { key: k, className: 'ys-quiet', 'aria-pressed': form.kind === k,
+                onClick: () => changeForm({ kind: k }) }))),
+            h('textarea', { rows: 2, maxLength: 20000, 'aria-label': '工作目标', value: form.goal,
+              placeholder: '描述一个问题、临时任务或新需求…', onChange: e => changeForm({ goal: e.target.value }),
+              onKeyDown: e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); begin(); } } }),
+            h('div', { className: 'ys-between' }, h('div', { className: 'ys-actions' },
+              h(WorkFiles, { onReading: setReading, files: form.files, update: files => changeForm({ files }) }),
+              button('使用示例', { className: 'ys-quiet', onClick: () => changeForm({ goal: examples[form.kind] || examples.find }) })),
+            primary(h(Fragment, null, '开始工作', workIcon('next')), { disabled: !form.goal.trim() || saving || reading, onClick: begin }))),
+          blocked,
+          h('div', { className: 'ys-between ys-work-heading' }, h('h2', null, '进行中 ', h('small', null, pending.length)),
+            button('全部记录 →', { className: 'ys-quiet', onClick: () => { setQuery(''); setKind(''); setStatus(''); navigate('records'); } })),
+          list(pending.slice(0, 5)), ended.length > 0 && h(Fragment, null,
+            h('h2', { className: 'ys-work-heading' }, '最近结束'), list(ended.slice(0, 3))));
+      }
+      return h('div', { className: 'ys-work', ref: container },
+        work.problem && h('div', { role: 'alert', className: 'ys-error ys-notice' }, work.problem, button('重试', { onClick: work.retry })),
+        !dialog && failure, (!view || !report) ? !work.problem && h('p', { className: 'ys-notice' }, '正在读取工作记录…')
+          : itemId && !draft ? detail() : dashboard(), dialog);
+    }
+
     function Panel({ ctx, SessionProvider, renderSlot }) {
       const [catalog, setCatalog] = useState(null);
       const [workspace, setWorkspace] = useState('');
@@ -675,6 +1110,26 @@ window.__ModuleLoader__.load({
       const editAction = useRef(null);
       const runRefresh = useRef(0);
       const reportRefresh = useRef(0);
+      const binding = catalog?.find(row => row.id === workspace)?.binding ?? '';
+      const [tab, setTab] = useState('home');
+      const memory = useRef(new Map());
+      if (!memory.current.has(binding)) memory.current.set(binding, {});
+      const local = memory.current.get(binding);
+      const work = useWork(workspace, binding);
+      function navigate(page) {
+        work.select('');
+        setTab(page);
+        setError('');
+        setRunError('');
+      }
+      function openVersion(id) {
+        if (id !== report.version?.id) {
+          setSelection(id === report.current ? '' : id);
+          setSelectedStage(null);
+          setReport(null);
+        }
+        navigate('prd');
+      }
       const version = report?.version;
       const stage = selectedStage ?? recommendedStage(version);
 
@@ -699,21 +1154,29 @@ window.__ModuleLoader__.load({
           let interval = 8000;
           try {
             if (document.hidden) return;
-            const data = await api({ action: 'versionDelivery', workspace, version: selection || undefined }, ctrl.signal);
+            const data = await api({ action: 'versionDelivery', workspace, binding, version: selection || undefined }, ctrl.signal);
             if (data.running) interval = 1000;
             if (!ctrl.signal.aborted && sequence === reportRefresh.current && !editAction.current) {
               setReport(data);
               setLoadError('');
             }
           } catch (failure) {
-            if (!ctrl.signal.aborted && sequence === reportRefresh.current) setLoadError(failure.message);
+            if (!ctrl.signal.aborted && sequence === reportRefresh.current) {
+              setLoadError(failure.message);
+              // A temporary network failure must not discard an unsaved PRD.
+              if ([401, 403, 404, 409].includes(failure.status)) {
+                setReport(null);
+                setModal(null);
+                setRuns(null);
+              }
+            }
           } finally {
             if (!ctrl.signal.aborted) timer = setTimeout(refresh, interval);
           }
         }
         refresh();
         return () => { ctrl.abort(); clearTimeout(timer); reportRefresh.current++; };
-      }, [workspace, selection, report?.running]);
+      }, [workspace, binding, selection, report?.running]);
 
       useEffect(() => {
         if (!workspace) return;
@@ -722,7 +1185,7 @@ window.__ModuleLoader__.load({
         async function refresh() {
           const sequence = ++runRefresh.current;
           try {
-            const rows = await api({ action: 'runs', workspace }, ctrl.signal);
+            const rows = await api({ action: 'runs', workspace, binding }, ctrl.signal);
             if (!ctrl.signal.aborted && sequence === runRefresh.current) setRuns(rows);
           } catch (failure) {
             if (!ctrl.signal.aborted && sequence === runRefresh.current) setRunError(failure.message);
@@ -732,7 +1195,7 @@ window.__ModuleLoader__.load({
         }
         refresh();
         return () => { ctrl.abort(); clearTimeout(timer); runRefresh.current++; };
-      }, [workspace, intakeOpen]);
+      }, [workspace, binding, intakeOpen]);
 
       useEffect(() => () => editAction.current?.abort(), []);
       useEffect(() => () => runAction.current?.abort(), []);
@@ -759,13 +1222,20 @@ window.__ModuleLoader__.load({
         setBusy(true);
         setError('');
         try {
-          const data = await api({ action: 'deliveryEdit', workspace }, ctrl.signal, {
+          const data = await api({ action: 'deliveryEdit', workspace, binding }, ctrl.signal, {
             action, revision: report.revision, version: version?.id, ...fields,
           });
           if (ctrl.signal.aborted) return;
           reportRefresh.current++;
           setReport(data);
+          setLoadError('');
           setModal(null);
+          if (action === 'create' && modal?.fromWork) {
+            if (modal.draftId) {
+              work.send({ action: 'delete', id: modal.draftId, revision: modal.draftRevision }, () => {})
+                .catch(() => setRunError('需求已保存，原草稿有变化或未能删除，请在工作记录中核对。'));
+            } else delete local.form;
+          }
           if (['create', 'update', 'activate', 'delete'].includes(action)) setSelection('');
           if (['activate', 'delete', 'prepare', 'design', 'plan', 'develop', 'retry', 'recheck', 'resolveInput'].includes(action)) setSelectedStage(null);
           if (['update', 'create', 'organize'].includes(action)) setSelectedStage(0);
@@ -779,6 +1249,7 @@ window.__ModuleLoader__.load({
 
       function openSession(id) {
         changeRun(async signal => {
+          await api({ action: 'session', workspace, binding, session: id }, signal);
           const reference = await openStageConversation(ctx, workspace, { sessionId: id }, signal);
           setChat({ reference });
         });
@@ -813,7 +1284,7 @@ window.__ModuleLoader__.load({
           let sent = false;
           try {
             const title = intake.trim().split(/\r?\n/)[0].slice(0, 120);
-            const result = await api({ action: 'runStart', workspace }, signal, {
+            const result = await api({ action: 'runStart', workspace, binding }, signal, {
               mode, title, intake, sessionId: reference.sessionId,
             });
             registered = result.run;
@@ -828,7 +1299,7 @@ window.__ModuleLoader__.load({
           } catch (failure) {
             if (registered && !sent && !signal.aborted) {
               try {
-                const { run } = await api({ action: 'runControl', workspace }, signal, { id: registered.id, control: 'stop' });
+                const { run } = await api({ action: 'runControl', workspace, binding }, signal, { id: registered.id, control: 'stop' });
                 updateRun(run);
               } catch { /* The progress poll keeps the run visible if the Host accepted it. */ }
             }
@@ -841,7 +1312,7 @@ window.__ModuleLoader__.load({
 
       function acceptRun(run, actor) {
         changeRun(async signal => {
-          const result = await api({ action: 'runApprove', workspace }, signal, {
+          const result = await api({ action: 'runApprove', workspace, binding }, signal, {
             id: run.id, actor, candidate: run.proposal.candidate.digest, verdict: 'PASS', openIssues: 0,
           });
           updateRun(result.run);
@@ -850,6 +1321,7 @@ window.__ModuleLoader__.load({
 
       function openRun(run) {
         changeRun(async signal => {
+          await api({ action: 'session', workspace, binding, session: run.sessionId }, signal);
           const reference = await openStageConversation(ctx, workspace, { sessionId: run.sessionId }, signal);
           setChat({ reference, runId: run.id });
         });
@@ -858,16 +1330,17 @@ window.__ModuleLoader__.load({
       function controlRun(run, control) {
         changeRun(async signal => {
           if (control !== 'resume') {
-            const result = await api({ action: 'runControl', workspace }, signal, { id: run.id, control });
+            const result = await api({ action: 'runControl', workspace, binding }, signal, { id: run.id, control });
             updateRun(result.run);
             return;
           }
+          await api({ action: 'session', workspace, binding, session: run.sessionId }, signal);
           const existing = chat?.runId === run.id ? chat.reference : null;
           const reference = existing ?? await openStageConversation(ctx, workspace, { sessionId: run.sessionId }, signal);
           let shown = false;
           let dispatch;
           try {
-            const result = await api({ action: 'runControl', workspace }, signal, { id: run.id, control });
+            const result = await api({ action: 'runControl', workspace, binding }, signal, { id: run.id, control });
             dispatch = result.run;
             updateRun(dispatch);
             const text = `继续研序交付 ${run.id}。先核对上次进度和工作区已完成的改动，从记录的阶段或当前任务接续。若仍有待确认事项，报告阻塞并等待答复。`;
@@ -877,7 +1350,7 @@ window.__ModuleLoader__.load({
             shown = true;
           } catch (failure) {
             if (dispatch) {
-              const result = await api({ action: 'runControl', workspace }, signal, {
+              const result = await api({ action: 'runControl', workspace, binding }, signal, {
                 id: run.id, control: 'sendFailed', expected: dispatch.updatedAt,
               }).catch(() => null);
               updateRun(result?.run);
@@ -891,7 +1364,7 @@ window.__ModuleLoader__.load({
 
       function downloadArtifact(id, file) {
         changeRun(async signal => {
-          const query = new URLSearchParams({ action: 'artifact', workspace, id, file });
+          const query = new URLSearchParams({ action: 'artifact', workspace, binding, id, file });
           const response = await fetch(`/yansu/api?${query}`, { signal, credentials: 'same-origin' });
           if (!response.ok) {
             const data = await response.json().catch(() => null);
@@ -917,7 +1390,7 @@ window.__ModuleLoader__.load({
 
       function getDeliveredFile(key, file) {
         changeRun(async signal => {
-          const query = new URLSearchParams({ action: 'delivery', workspace, key, file });
+          const query = new URLSearchParams({ action: 'delivery', workspace, binding, key, file });
           const response = await fetch('/yansu/api?' + query, { signal, credentials: 'same-origin' });
           if (!response.ok) throw new Error('无法读取交付文件。');
           saveFile(await response.blob(), file.split('/').at(-1));
@@ -926,7 +1399,7 @@ window.__ModuleLoader__.load({
 
       function download() {
         changeRun(async signal => {
-          const result = await api({ action: 'report', workspace, version: version.id }, signal);
+          const result = await api({ action: 'report', workspace, binding, version: version.id }, signal);
           saveFile(new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' }), 'yansu-' + version.id + '.md');
         });
       }
@@ -937,13 +1410,14 @@ window.__ModuleLoader__.load({
 
       function showManifest(key) {
         changeRun(async signal => {
-          const manifest = await api({ action: 'delivery', workspace, key }, signal);
+          const manifest = await api({ action: 'delivery', workspace, binding, key }, signal);
           if (chat) setChat(null);
           show({ kind: 'manifest', manifest, key });
         });
       }
 
       function changeWorkspace(id) {
+        navigate('home');
         closeWorkspaceForm();
         setReport(null);
         setRuns(null);
@@ -979,8 +1453,9 @@ window.__ModuleLoader__.load({
         try {
           const path = pick ? await ctx.get('uiWorkspace').pickDirectory() : workspacePath.trim();
           if (!path) return;
-          const { workspaceId: id, title, sessionIds } = await ctx.get('workspaces').create({ path });
-          setCatalog(rows => [...(rows ?? []).filter(item => item.id !== id), { id, title, sessionIds }]);
+          const { workspaceId: id } = await ctx.get('workspaces').create({ path });
+          const rows = await api({ action: 'workspaces' });
+          setCatalog(rows);
           if (id !== workspace) changeWorkspace(id);
           else closeWorkspaceForm();
         } catch (failure) {
@@ -994,11 +1469,11 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!workspace || !intakeOpen) return;
         const ctrl = new AbortController();
-        api({ action: 'deliveryHistory', workspace }, ctrl.signal).then(rows => {
+        api({ action: 'deliveryHistory', workspace, binding }, ctrl.signal).then(rows => {
           if (!ctrl.signal.aborted) setLegacyManifests(rows);
         }).catch(failure => { if (!ctrl.signal.aborted) setRunError(failure.message); });
         return () => ctrl.abort();
-      }, [workspace, intakeOpen, runs?.find(row => row.status === 'done')?.id]);
+      }, [workspace, binding, intakeOpen, runs?.find(row => row.status === 'done')?.id]);
 
       const runCardProps = { busy, open: openRun, control: controlRun, download: downloadArtifact, approve: acceptRun, showManifest };
       if (chat) return h('section', { className: 'ys-stage-chat' + (chat.runId ? ' ys-run-chat' : ''), 'aria-labelledby': 'ys-stage-chat-title' },
@@ -1013,13 +1488,16 @@ window.__ModuleLoader__.load({
 
       const hasWorkspaces = Boolean(catalog?.length);
       const locked = Boolean(runs?.some(run => !['done', 'stopped'].includes(run.status)));
-      const running = report?.running;
+      const running = report?.running || Boolean(work.owner);
       const archive = version?.readOnly;
       return h('div', { className: 'ys' },
         h('header', { className: 'ys-version-header' }, h('div', { className: 'ys-version-wrap' },
           h('div', { className: 'ys-brand', role: 'img', 'aria-label': '研序' }, h(BrandMark, { size: 34 }), h(BrandWordmark)),
+          h('nav', { className: 'ys-work-nav', 'aria-label': '研序导航' },
+            Object.entries({ home: '工作台', records: '工作记录', prd: 'PRD 版本' }).map(([id, title]) =>
+              button(title, { key: id, disabled: busy || work.saving, 'aria-current': tab === id ? 'page' : undefined, onClick: () => navigate(id) }))),
           h('label', { className: 'ys-field ys-workspace' }, h('span', null, '工作区'), h('select', {
-            value: workspace || addWorkspaceOption, onChange: selectWorkspace, disabled: !catalog || busy || addingWorkspace,
+            value: workspace || addWorkspaceOption, onChange: selectWorkspace, disabled: !catalog || busy || addingWorkspace || work.saving || running || runs?.some(run => ['running', 'dispatching', 'pausing'].includes(run.status)),
           }, catalog?.map(row => h('option', { key: row.id, value: row.id }, row.title)),
           h('option', { value: addWorkspaceOption }, '添加工作区…'))))),
         h('main', { className: 'ys-version-wrap' },
@@ -1028,8 +1506,14 @@ window.__ModuleLoader__.load({
             error: workspaceError, add: addWorkspace, close: closeWorkspaceForm,
           }),
           (loadError || error && !modal || runError) && h('p', { className: 'ys-error ys-notice', role: 'alert' }, loadError || error || runError),
-          workspace && !report && !loadError && h('p', { className: 'ys-notice', role: 'status' }, '正在读取 PRD 版本…'),
-          report && h(Fragment, null,
+          tab !== 'prd' && workspace && binding && !(!report && loadError) && h(Workbench, {
+            key: binding, workspace, binding, name: catalog?.find(r => r.id === workspace)?.title, work, report, locked,
+            openLegacy: () => { navigate('prd'); setIntakeOpen(true); }, openVersion, tab, navigate, memory: local, saveFile,
+            startPrd: fields => { navigate('prd'); show({ kind: 'create', fromWork: true, ...fields }); },
+          }),
+          tab === 'prd' && work.owner && h('p', { className: 'ys-notice' }, '工作台正在执行「' + work.owner.title + '」，请先等待或暂停该事项。'),
+          tab === 'prd' && workspace && !report && !loadError && h('p', { className: 'ys-notice', role: 'status' }, '正在读取 PRD 版本…'),
+          tab === 'prd' && report && h(Fragment, null,
             version && h('section', { className: 'ys-version-toolbar', 'aria-label': 'PRD 版本管理' },
               h('div', { className: 'ys-actions' },
                 h('label', { className: 'ys-field' }, h('span', null, 'PRD 版本'), h('select', {
@@ -1053,7 +1537,7 @@ window.__ModuleLoader__.load({
             version?.job && stage !== phaseStage[version.job.phase] && h('div', { className: 'ys-actions ys-card ys-version-job' },
               h('strong', null, overall(version)[0]), button('查看当前阶段', { onClick: () => setSelectedStage(null) })),
             version?.status === 'raw' && version.canAnalyze && !archive && primary('分析 PRD', { disabled: busy || locked, onClick: () => edit('organize') }),
-            h(VersionPage, { version, stage, busy, locked, edit, show, openSession, choose: setSelectedStage, download }),
+            h(VersionPage, { version, stage, busy, locked: locked || Boolean(work.owner), edit, show, openSession, choose: setSelectedStage, download }),
             h('footer', { className: 'ys-version-footer' },
               !locked && !running && button(quick ? '收起快速实现' : '快速实现单次改动', { className: 'ys-quiet', 'aria-expanded': quick, onClick: () => setQuick(value => !value) }),
               button(intakeOpen ? '收起旧版工具' : locked ? '查看进行中的旧版任务' : '旧版工具与记录', { className: 'ys-quiet', 'aria-expanded': intakeOpen,
@@ -1350,6 +1834,70 @@ window.__ModuleLoader__.load({
         .ys .ys-stage-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .ys .ys-version-step { min-height: 52px; padding-inline: 10px; }
         .ys .ys-version-toolbar { margin-top: 16px; }
+      }
+      .ys .ys-work { padding-bottom: 32px; overflow-wrap: anywhere; }
+      .ys .ys-work-nav { display: flex; margin-right: auto; gap: 10px; align-self: stretch; }
+      .ys .ys-work-nav button { border: 0; background: none; color: var(--ys-muted); border-radius: 0; font-weight: 500; }
+      .ys .ys-work-nav [aria-current] { color: var(--ys-accent-text); box-shadow: inset 0 -3px var(--ys-accent); font-weight: 650; }
+      .ys .ys-version-header > div { flex-wrap: wrap; gap: 6px 24px; }
+      .ys .ys-work-hero { position: relative; padding: 40px 0 20px; }
+      .ys .ys-work-hero h1 { font-size: 29px; margin-bottom: 7px; }
+      .ys .ys-work-hero svg { position: absolute; right: 20px; bottom: 0; color: var(--ys-accent-text); }
+      .ys .ys-between { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+      .ys .ys-compose { padding: 16px 20px; border-color: color-mix(in srgb, var(--ys-focus) 45%,var(--ys-base)); box-shadow: 0 5px 25px #17444e08; }
+      .ys .ys-compose:focus-within { border-color: var(--ys-focus); }
+      .ys .ys-work button, .ys .ys-work-dialog button { display: inline-flex; gap: 7px; align-items: center; justify-content: center; overflow-wrap: anywhere; font-size: 13px; }
+      .ys .ys-work button.ys-quiet { padding-inline: 8px; }
+      .ys .ys-compose button[aria-pressed] { color: var(--ys-muted); padding: 6px 12px; }
+      .ys .ys-compose button[aria-pressed=true], .ys .ys-work-info, .ys .ys-work-symbol { background: var(--ys-tint); color: var(--ys-accent-text); }
+      .ys .ys-compose textarea { display: block; resize: vertical; width: 100%; border: 0; outline: none; padding: 16px 4px; font-size: 16px; min-height: 85px; }
+      .ys .ys-compose .ys-primary { padding: 10px 18px; font-size: 14px; }
+      .ys .ys-work-heading { margin: 26px 0 12px; }
+      .ys .ys-work-heading small { padding: 3px 8px; background: var(--ys-soft); border-radius: 6px; }
+      .ys .ys-work-list { overflow: hidden; }
+      .ys .ys-work-list > p { padding: 30px; text-align: center; }
+      .ys .ys-work-list .ys-work-row { display: grid; grid-template-columns: 40px minmax(0,1fr) 140px 115px 60px; gap: 14px; padding: 16px 20px; border: 0; width: 100%; border-radius: 0; text-align: left; font-weight: 400; }
+      .ys .ys-work-row + .ys-work-row { border-top: 1px solid var(--ys-line); }
+      .ys .ys-work-row:hover { background: var(--ys-bg); }
+      .ys .ys-work-row:focus-visible { outline-offset: -3px; }
+      .ys .ys-work-row .ys-version-badge { justify-self: start; }
+      .ys .ys-work-text strong, .ys .ys-work-text small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ys .ys-work-text strong { font-size: 15px; margin-bottom: 2px; }
+      .ys .ys-work-open { border: 1px solid var(--ys-control); text-align: center; border-radius: 8px; padding: 5px; }
+      .ys .ys-work-symbol { display: grid; place-items: center; height: 40px; border-radius: 11px; }
+      .ys .ys-work-symbol.prd { background: var(--ys-positive-bg); color: var(--ys-success); }
+      .ys .ys-work-symbol.free { background: color-mix(in srgb, #678dea 15%,var(--ys-base)); color: color-mix(in srgb, #678dea 60%,var(--ys-ink)); }
+      .ys .ys-work-filters { margin-bottom: 14px; }
+      .ys .ys-work-filters input { flex: 1 1 200px; }
+      .ys .ys-work-pad { display: grid; gap: 14px; padding: 21px; justify-items: start; grid-template-columns: minmax(0,1fr); align-content: start; }
+      .ys .ys-work-pad :is(label,textarea,details) { width: 100%; }
+      .ys .ys-work-pad textarea { display: block; margin-top: 6px; min-height: 90px; resize: vertical; }
+      .ys .ys-work-pad :is(pre,p) { white-space: pre-wrap; max-height: 360px; overflow: auto; max-width: 100%; }
+      .ys .ys-work-pad pre { padding: 12px; background: var(--ys-soft); border-radius: 8px; font-size: 13px; }
+      .ys .ys-work-dialog { overflow-wrap: anywhere; }
+      .ys .ys-work-dialog .ys-actions { margin: 10px 0; }
+      .ys .ys-work-dialog .ys-version-dialog-actions { flex-wrap: wrap; }
+      .ys .ys-work input[hidden] { display: none; }
+      .ys .ys-work-info { padding: 12px 14px; border-radius: 9px; font-size: 13px; }
+      @container ys-panel (max-width: 780px) {
+        .ys .ys-version-header > div { padding-top: 10px; }
+        .ys .ys-work-nav { order: 3; width: 100%; }
+        .ys .ys-work-hero svg, .ys .ys-work-row > small { display: none; }
+        .ys .ys-work-list .ys-work-row { grid-template-columns: 36px minmax(0,1fr) 110px 54px; gap: 10px; }
+        .ys .ys-work-hero { padding-top: 24px; }
+      }
+      @container ys-panel (max-width: 550px) {
+        .ys .ys-work-hero h1 { font-size: 23px; }
+        .ys .ys-compose, .ys .ys-work-pad { padding: 12px; }
+        .ys .ys-work-nav { gap: 4px; }
+        .ys .ys-work-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+        .ys .ys-work-list .ys-work-row { grid-template-columns: 32px minmax(0,1fr) 46px; padding: 12px; gap: 4px 8px; }
+        .ys .ys-work-symbol { height: 32px; }
+        .ys .ys-work-row .ys-version-badge { grid-column: 2; grid-row: 2; }
+        .ys .ys-work-row .ys-work-open { grid-column: 3; grid-row: 1/3; }
+        .ys .ys-work-nav button, .ys .ys-compose button.ys-quiet { padding-inline: 4px; }
+        .ys .ys-compose .ys-primary { padding-inline: 10px; }
+        .ys .ys-work-filters input { flex-basis: 100%; }
       }
       .ys-workspace-dialog {
         width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0;

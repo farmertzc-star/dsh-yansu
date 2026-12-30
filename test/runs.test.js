@@ -148,3 +148,21 @@ test('one-click requires the confirmed design for a high-risk requirement', asyn
   await assert.rejects(reportProgress(root, running, { action: 'design', detail: '权限实施' }, { project: await openProject(root) }),
     /高风险需求的已确认设计已变化/);
 });
+
+test('a foreground test cannot use a relative, external or symlinked working directory', async t => {
+  const root = await folder(t);
+  const outside = await folder(t);
+  const alias = join(root, 'alias');
+  await symlink(outside, alias, 'dir');
+  const command = 'node --test';
+  const meta = { cwd: root };
+  const events = [
+    { type: 'tool/call', data: { callId: 'call', name: 'bash', arguments: { command } } },
+    { type: 'tool/result', data: { meta, message: { toolCallId: 'call', content: [{ type: 'text', text: 'PASS expected' }] } } },
+  ];
+  const session = { id: 's', seq: 2, eventAt: i => events[i] };
+  assert.equal(commandEvidence(session, { command }, 0, root).exitCode, 0);
+  for (meta.cwd of ['.', outside, alias]) {
+    assert.throws(() => commandEvidence(session, { command }, 0, root), /工作目录|找不到/);
+  }
+});

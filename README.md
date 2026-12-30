@@ -1,12 +1,34 @@
-# 研序 · 让每次改动都能验收
+# 研序 · 研发工作台
 
-研序是 DeepSeek Harness 的本地研发交付插件，支持普通目录和 Git 仓库。写下这次要改什么、哪些行为要保留，研序会整理需求、准备方案和开发计划。你确认后才启动开发。开发结束后，独立会话逐条验收，保留每轮测试结果与证据。
+研序是 DeepSeek Harness 的本地研发插件。你可以贴一段日志排查问题，指定一个文件做小改动，或从 PRD 开始开发和验收整个版本。排查和自由任务可以直接开始，无需先建 PRD。
+
+**0.6.0-rc.2 候选版**支持 Harness `0.4.0-rc.2`，修复了 Desktop 新工作区无法选择「允许本地改动」的问题。已有项目可从「PRD 版本」继续原来的四阶段交付。
 
 [安装与升级](#安装与升级) · [新建需求还是创建新版本](#新建需求还是创建新版本) · [四阶段工作流](#四阶段工作流) · [订单导出示例](examples/order-export)
 
-![研序工作台顶部为 Logo 和工作区，下方依次为 PRD 版本、状态和四阶段导航](docs/images/workflow/workbench-overview.png)
+![工作台的事项输入、进行中和最近结束](docs/images/workflow/work-home.png)
 
-## 0.5 系列更新
+## 0.6 工作台
+
+| 工作类型 | 怎么开始 | 结果 |
+| --- | --- | --- |
+| 问题排查 | 输入现象，附上脱敏日志或一个项目文件，确认后开始 | 按轮次补充资料，核对原文摘录、已查范围和下一步，确认已定位或按现有证据结束 |
+| 自由任务 | 描述要整理、分析或生成的成果 | 默认只读。宿主允许时可为一个本地文件生成改动提案，预览后手动应用并核对 |
+| 需求开发 | 从工作台带入目标和 Markdown 或文本，或直接打开「PRD 版本」 | 原有 PRD 新建、升版、计划、独立验收和报告 |
+
+自动识别使用本地规则，确认前可调整。一次只有一个事项在同一宿主工作区执行，忙时可另存草稿。返回工作台不会停止运行，暂停和停止需要等当前请求退出。保存的草稿不会自动启动。新事项存放在工作区的 `.yansu/work/`，每项独立保存。不把这个目录提交到版本库。删除记录不会撤销已应用的文件改动。
+
+![排查结果与按轮次保留的原文证据](docs/images/workflow/work-result.png)
+
+- **分析范围**。排查和自由任务调用 Harness 默认模型，不为模型开放工具。仅分析填写的目标、补充说明、附件和明确指定的项目文件。没有自动扫描、命令执行或数据库访问。每次可附加 3 份 UTF-8 的 md、txt、log、csv，每份最多 1 MiB。可另指定一个工作区相对路径的文本或源码文件，最多 16,000 字节。每轮按来源均分 48,000 字，超长资料标注截断，不能据此确认定位。摘录与提交内容逐字核对，因果关系仍需人工判断。
+- **资料与报告**。资料及文件快照随事项保存在本地，分析内容会发送到当前模型提供方。请先脱敏。报告只收录必要摘录和结果，导出分享前请再次核对。工作记录支持按标题、编号、类型和结束状态检索。退出前请将未提交内容保存为草稿。
+- **本地改动**。在「自由任务 → 开始工作 → 执行范围」选择「允许本地改动」。宿主只读或缺少沙箱文件服务时，只有只读分析。选择现有目录内的一个文件，写明预期与检查方式。确认完整提案后由宿主写入，核对正文并记录人工检查说明。拒绝隐藏路径、目录和链接，不支持删除或批量修改。预览后原文件发生变化，需要重新生成。不能以自由任务替代 PRD 独立验收。
+- **Desktop 写入权限**。Harness 的默认沙箱可能只覆盖配置目录。此时，在你确认「应用文件改动」后，研序会在所选项目创建一个空白会话，向宿主核验该目录的写入权限。当前插件实例会复用这个会话，不发送聊天消息。预览和取消不会创建会话。若权限不足，或会话已切换环境、目录或远程主机，研序会保留建议并拒绝写入。无需开启完全访问。
+- **版本兼容**。工作台引用原有版本记录，原文、验收条件和历轮结果仍保存在 `.yansu/delivery.json`。切换到「PRD 版本」可继续开发。已交付的候选文件发生变化后应复验。旧版快速实现和历史入口仍在版本页底部。
+
+## PRD 版本开发
+
+![PRD 版本、状态和四阶段导航](docs/images/workflow/workbench-overview.png)
 
 - **增量迭代**。只写本次变化，预览合并后的 PRD。沿用的条件会重新验收，本版新增条件与回归条件分别统计。
 - **验收证据**。开工前核对测试用例，结项后查看每轮命令结果、人工核对记录和变更文件，导出 Markdown 报告。
@@ -14,18 +36,30 @@
 
 ## 安装与升级
 
-研序 `0.5.4` 适配 DeepSeek Harness `0.3.0-rc.2`。兼容范围覆盖从 `0.3.0-rc.1` 开始的 `0.3.x` 系列，并保留对 `0.2.2-rc.5` 的支持。从旧版升级前，建议先备份工作区的 `.yansu` 目录。已有 PRD 和交付记录可继续使用。
+以下命令从 [npm](https://www.npmjs.com/package/dsh-yansu) 安装指定版本 `dsh-yansu@0.6.0-rc.2`。要跟随候选版更新，可改用 `dsh-yansu@next`。稳定版使用 `latest` 标签。升级或回退前先结束正在执行的任务，旧插件无法识别新事项。
+
+| Harness 版本 | macOS Desktop | Web |
+| --- | --- | --- |
+| `0.4.0-rc.2` | 已验证单文件写入、只读拒绝与 PRD 交付 | 已验证单文件写入与 PRD 交付 |
+| `0.4.0-rc.1` | 本轮未复验 | 已验证单文件写入与 PRD 交付 |
+| `0.3.0-rc.5` | 已验证单文件写入、只读拒绝与 PRD 交付 | 已验证单文件写入与 PRD 交付 |
+
+保留 `0.3.0-rc.1` 至 `0.3.0-rc.4` 和 `0.2.2-rc.5` 的兼容声明，这些版本本轮未复验。详见[变更记录](CHANGELOG.md)。
+
+**升级宿主前先退出 Harness，备份完整的 `DSH_HOME` 和项目的 `.yansu`。** 0.4 会升级工作区和计划任务存储，会话也可能写入新事件。回退宿主时需恢复升级前的一致备份，卸载研序无法回退宿主数据。[官方迁移指南](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/upgrade-guide/v0.4.0-alpha.1/workspace-environment/guide.zh.md)
+
+0.4 请使用独立的单目录工作区。多目录、多个工作区共用同一主目录、会话归属或环境不一致时，研序会拒绝相关操作。更换目录或环境后刷新工作台，核对项目后用新会话继续。更改工作区前先结束正在执行的任务。
 
 ### macOS Desktop
 
-首次使用请先打开一次 DeepSeek Harness。完全退出应用后，在终端运行以下命令安装或升级。
+首次使用请先打开一次 DeepSeek Harness。完全退出应用后，用对应版本的内置 CLI 安装。
 
 ```sh
 '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' \
-  plugin --profile desktop add dsh-yansu@0.5.4
+  plugin --profile desktop add dsh-yansu@0.6.0-rc.2
 ```
 
-重新打开应用，从侧栏选择「研序」。通过工作区下拉框的「添加工作区…」登记本机目录。可以在 Harness 的插件页面禁用或卸载研序。
+重新打开应用，从侧栏选择「研序」。通过工作区下拉框的「添加工作区…」登记本机目录。卸载时退出应用，把上述命令中的 `add` 及其后的包名换为 `remove dsh-yansu`。
 
 ### Web profile
 
@@ -35,14 +69,18 @@
 dsh --profile yansu-dev --from-default-profile web --dump-config
 ```
 
-停止正在运行的 `yansu-dev` 实例，再安装或升级插件并启动。
+停止正在运行的 `yansu-dev` 实例，再安装并启动。卸载时停止实例后执行 `dsh plugin --profile yansu-dev remove dsh-yansu`。
 
 ```sh
-dsh plugin --profile yansu-dev add dsh-yansu@0.5.4
+dsh plugin --profile yansu-dev add dsh-yansu@0.6.0-rc.2
 dsh --profile yansu-dev
 ```
 
-如需从源码安装，或 npm 上还没有此版本，在仓库根目录运行 `npm pack`，再将上面安装命令中的 `dsh-yansu@0.5.4` 替换为 `"$PWD/dsh-yansu-0.5.4.tgz"`。
+### 从本地安装
+
+在仓库根目录执行 `npm pack`，或进入已有安装包的目录。将上面安装命令中的 `dsh-yansu@0.6.0-rc.2` 换成 `"$PWD/dsh-yansu-0.6.0-rc.2.tgz"`。
+
+安装后打开「研序 → 自由任务」，填写工作目标并点「开始工作」。可写环境中会出现「执行范围」，默认选中「只读分析」。若没有写入选项，请确认项目已登记为独立的单目录工作区，且宿主允许工作区写入。
 
 ## 新建需求还是创建新版本
 
@@ -103,7 +141,7 @@ dsh --profile yansu-dev
 - 零散的小改动可从页脚使用「快速实现」。以前的快速实现和一键交付记录、会话及归档文件继续可用。按版本自动验收适用于上面的新版 PRD 流程。
 - 权限由 Harness 管理。执行中的工具权限请求可在对应会话处理。环境、权限或必要证据缺失时，研序会停在未验证或需要处理的状态。
 
-[0.5 需求与设计](design/0.5-release.md) · [交互原型](design/workbench-0.5.html) · [订单导出示例](examples/order-export)
+[0.6 PRD](design/0.6-prd.md) · [工作台原型](design/workbench-0.6.html) · [0.5 需求与设计](design/0.5-release.md) · [交互原型](design/workbench-0.5.html) · [订单导出示例](examples/order-export)
 
 ## 开发与验证
 
@@ -111,6 +149,8 @@ dsh --profile yansu-dev
 
 旧版历史仍按原有粒度展示。旧计划缺少测试映射时，可在开工前重新编排，已开工的旧版可能需要人工核对。
 
-安装 Harness 和 Playwright 后，可以运行 `node scripts/capture-workflow.mjs`。脚本使用隔离的本地 Harness 和离线模型夹具，验证需求接入、真实测试失败与复验、用户配合和版本操作。设置 `YANSU_VERIFY_ONLY=1` 可只验证流程。可用 `YANSU_DSH_BIN` 和 `YANSU_PLAYWRIGHT_MODULE` 指定本地 CLI 与 Playwright 的位置。
+安装 Harness 和 Playwright 后，可以运行 `node scripts/capture-workflow.mjs`。脚本使用隔离的本地 Harness 和离线模型夹具，验证需求接入、真实测试失败与复验、用户配合和版本操作。设置 `YANSU_VERIFY_ONLY=1` 可只验证流程。可用 `YANSU_DSH_BIN` 和 `YANSU_PLAYWRIGHT_MODULE` 指定本地 CLI 与 Playwright 的位置。设置 `YANSU_PACKAGE` 可实装指定的候选包。macOS 原生验证请将 `YANSU_DESKTOP_APP` 指向单独解包的应用副本。脚本创建临时 HOME、DSH_HOME 和独立的 Electron 用户目录，验证后卸载临时插件。
+
+设置 `YANSU_TEST_READ_ONLY=1` 可单独验证只读模式下界面和服务端都拒绝写入。详见 [0.6.0-rc.2 验收记录](docs/verification-0.6.0-rc.2.md)。
 
 欢迎在 [Issues](https://github.com/farmertzc-star/dsh-yansu/issues) 分享使用体验，或在 [Pull Requests](https://github.com/farmertzc-star/dsh-yansu/pulls) 提交改进。
